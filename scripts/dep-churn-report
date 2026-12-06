@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+"""Dependabot churn report: how much alert and PR noise does each dependency cause?
+
+For each repo it collects, read-only, through the `gh` CLI:
+  * Dependabot alerts in every state (open, fixed, dismissed, auto_dismissed);
+  * each alert's top-level parent package, derived from the lockfile (pnpm-lock.yaml or package-lock.json);
+  * the Dependabot pull requests (opened, merged, closed without merging, still open, superseded);
+  * the CI minutes spent on those pull requests.
+It prints Markdown and can also write JSON.
+
+Usage:
+  scripts/dep-churn-report [--repos owner/a,owner/b] [--repos-file FILE] [--markdown PATH] [--json PATH]
+
+Repo list, first match wins: --repos, --repos-file (one owner/name per line, '#' comments), the
+DEP_CHURN_REPOS environment variable (comma separated), then the built-in default list below.
+Set DEP_CHURN_GH to use a different `gh` executable (the tests use a fixture-backed stub).
+
+Known limits (also printed in the report):
+  * Parents come from the lockfile on the default branch today. An alert for a package that has since been
+    removed or upgraded away reports "not in current lockfile". Only pnpm-lock.yaml (v9) and package-lock.json
+    (v2/v3) are read; Swift Package.resolved and other manifests report "unsupported lockfile". The graph is
+    built by package name, ignoring versions, so a parent is "a top-level dependency that reaches a package of
+    this name", not necessarily the vulnerable version.
+  * An alert is tied to PRs when the package name appears in the PR title or branch. Grouped Dependabot PRs
+    ("Bump the x group") do not name their members there, so they count in the repo totals but not per alert.
+  * "Superseded" means closed without merging while a later Dependabot PR exists on the same branch family
+    (the branch name minus its version or hash suffix).
+  * CI minutes are the wall-clock time of the `pull_request` workflow runs on the PR branch (started to last
+    update). GitHub bills per job, rounded up, so billed minutes are usually higher.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import defaultdict
+from datetime import datetime
+
+DEFAULT_REPOS = [
+    "Equilux-Group-LLC/ios-app-template",
+    "Equilux-Group-LLC/caregiverApp",
+    "Equilux-Group-LLC/secret-agent-man",
+    "Equilux-Group-LLC/equilluxLLC",
+    "caobhin/nursing-calendar",
+]
+LOCKFILES = ("pnpm-lock.yaml", "package-lock.json")
+DEP_SECTIONS = ("dependencies", "devDependencies", "optionalDependencies")
+
+
+class GhError(Exception):
+    pass
+
+
+def run_gh(args):
+    """Run `gh <args>` and return stdout. Raises GhError with the first line of stderr."""
+    exe = os.environ.get("DEP_CHURN_GH", "gh")
+    proc = subprocess.run([exe, *args], capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        detail = (proc.stderr.strip() or proc.stdout.strip()).splitlines()
+        raise GhError(detail[0] if detail else f"gh exited {proc.returncode}")
+    return proc.stdout
+
+
+def parse_json_stream(text):
+    """Parse one JSON value, or several concatenated ones (gh --paginate), into a flat list."""
+    dec, i, out = json.JSONDecoder(), 0, []
+    text = text.strip()
+    while i < len(text):
+        value, end = dec.raw_decode(text, i)
+        out.extend(value) if isinstance(value, list) else out.append(value)
+        i = end
+        while i < len(text) and text[i].isspace():
+            i += 1
+    return out
+
+
+# ---- lockfile parsing -------------------------------------------------------------------------------
+
+def _split_key(line):
+    """Return (key, rest) for a YAML 'key: rest' mapping line, honouring quoted keys, else None."""
+    s = line.strip()
+    if s.startswith(("'", '"')):
+        q = s[0]
+        end = s.find(q, 1)
+        if end < 0:
+            return None
+        key, tail = s[1:end], s[end + 1:]
+        return (key, tail[1:].strip()) if tail.startswith(":") else None
+    m = re.match(r"^(\S+?):(?:\s+(.*))?$", s)
+    return (m.group(1), (m.group(2) or "").strip()) if m else None
+
+
+def parse_pnpm_lock(text):
+    """Minimal reader for the mapping-only subset of pnpm-lock.yaml that holds the dependency graph.
+
+    Returns (graph, roots): graph maps package name -> set of dependency names; roots maps a dependency
+    name -> 'prod' or 'dev' for every importer's direct dependencies.
+    """
+    tree = {}
+    stack = [(-1, tree)]
+    for raw in text.splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        kv = _split_key(raw)
+        if kv is None:
+            continue
+        key, rest = kv
+        while stack[-1][0] >= indent:
+            stack.pop()
+        node = {}
+        stack[-1][1][key] = node
+        if rest:
+            node["__value__"] = rest
+        stack.append((indent, node))
+
+    def name_of(snapshot_key):  # 'pkg@1.0.0(peer@2)' or '@scope/pkg@1.0.0' -> pkg name
+        base = snapshot_key.split("(")[0]
+        at = base.rfind("@")
+        return base[:at] if at > 0 else base
+
+    graph = defaultdict(set)
+    for snap, body in tree.get("snapshots", {}).items():
+        for section in ("dependencies", "optionalDependencies"):
+            graph[name_of(snap)].update(body.get(section, {}).keys())
+    roots = {}
+    importers = tree.get("importers", {})
+    for body in importers.values():
+        for section in DEP_SECTIONS:
+            for dep in body.get(section, {}):
+                scope = "dev" if section == "devDependencies" else "prod"
+                if roots.get(dep) != "prod":
+                    roots[dep] = scope
+    return graph, roots
+
+
+def parse_npm_lock(text):
+    data = json.loads(text)
+    packages = data.get("packages", {})
+    graph = defaultdict(set)
+    for path, body in packages.items():
+        if not path:
+            continue
+        name = path.split("node_modules/")[-1]
+        for section in ("dependencies", "optionalDependencies"):
+            graph[name].update(body.get(section, {}).keys())
+    root = packages.get("", {})
+    roots = {}
+    for section in DEP_SECTIONS:
+        for dep in root.get(section, {}):
+            scope = "dev" if section == "devDependencies" else "prod"
+            if roots.get(dep) != "prod":
+                roots[dep] = scope
+    return graph, roots
+
+
+def top_level_parents(package, graph, roots):
+    """Direct dependencies from which `package` is reachable (itself, if it is direct). Sorted list."""
+    if package in roots:
+        found = {package}
+    else:
+        found = set()
+    for top in roots:
+        if top == package:
+            continue
+        seen, todo = {top}, [top]
+        while todo:
+            for dep in graph.get(todo.pop(), ()):
+                if dep == package:
+                    found.add(top)
+                    todo.clear()
+                    break
+                if dep not in seen:
+                    seen.add(dep)
+                    todo.append(dep)
+    return sorted(found)
+
+
+class LockfileCache:
+    def __init__(self, gh, repo):
+        self.gh, self.repo, self.cache = gh, repo, {}
+
+    def graph_for(self, manifest_path):
+        """Return (graph, roots) or a string reason it is unavailable."""
+        directory = os.path.dirname(manifest_path or "")
+        base = os.path.basename(manifest_path or "")
+        candidates = [manifest_path] if base in LOCKFILES else []
+        candidates += [os.path.join(directory, name) for name in LOCKFILES]
+        if base and base not in LOCKFILES and base != "package.json":
+            return "unsupported lockfile"
+        for path in dict.fromkeys(candidates):
+            if path not in self.cache:
+                try:
+                    text = self.gh(["api", "-H", "Accept: application/vnd.github.raw",
+                                    f"repos/{self.repo}/contents/{path}"])
+                    parser = parse_pnpm_lock if path.endswith(".yaml") else parse_npm_lock
+                    self.cache[path] = parser(text)
+                except (GhError, ValueError):
+                    self.cache[path] = None
+            if self.cache[path] is not None:
+                return self.cache[path]
+        return "lockfile not found"
+
+
+# ---- collection -------------------------------------------------------------------------------------
+
+def parse_time(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00")) if value else None
+
+
+def family(branch):
+    """Branch name minus the trailing version or hash, so successive bumps of one package group together."""
+    return re.sub(r"-(?:v?\d[\w.+-]*|[0-9a-f]{8,})$", "", branch)
+
+
+def classify_prs(prs):
+    """Add 'outcome' (open, merged, closed, superseded) to each PR dict, in place."""
+    for pr in prs:
+        pr["family"] = family(pr["headRefName"])
+    for pr in prs:
+        state = pr["state"].lower()
+        if state == "merged":
+            pr["outcome"] = "merged"
+        elif state == "open":
+            pr["outcome"] = "open"
+        else:
+            later = any(o["family"] == pr["family"] and o["createdAt"] > pr["createdAt"] for o in prs)
+            pr["outcome"] = "superseded" if later else "closed"
+    return prs
+
+
+def pr_mentions(pr, package):
+    title = pr.get("title", "")
+    return (re.search(rf"(?<![\w@/.-]){re.escape(package)}(?![\w/-])", title) is not None
+            or family(pr["headRefName"]).endswith("/" + package))
+
+
+def ci_minutes(gh, repo, pr):
+    try:
+        text = gh(["api", f"repos/{repo}/actions/runs?branch={pr['headRefName']}&event=pull_request&per_page=100"])
+    except GhError:
+        return None
+    total = 0.0
+    for run in json.loads(text).get("workflow_runs", []):
+        start, end = parse_time(run.get("run_started_at")), parse_time(run.get("updated_at"))
+        if start and end:
+            total += max((end - start).total_seconds(), 0) / 60
+    return round(total, 1)
+
+
+def collect_repo(gh, repo):
+    result = {"repo": repo, "errors": [], "alerts": [], "prs": []}
+    try:
+        alerts = parse_json_stream(gh(["api", "--paginate", f"repos/{repo}/dependabot/alerts?state=all&per_page=100"]))
+    except GhError as e:
+        result["errors"].append(f"alerts: {e}")
+        alerts = []
+    try:
+        prs = parse_json_stream(gh(["pr", "list", "-R", repo, "--author", "app/dependabot", "--state", "all",
+                                    "--limit", "1000", "--json",
+                                    "number,state,title,headRefName,createdAt,mergedAt,closedAt"]))
+    except GhError as e:
+        result["errors"].append(f"pull requests: {e}")
+        prs = []
+    result["accessible"] = not (alerts == [] and prs == [] and len(result["errors"]) == 2)
+    classify_prs(prs)
+    for pr in prs:
+        pr["ci_minutes"] = ci_minutes(gh, repo, pr) if result["accessible"] else None
+    locks = LockfileCache(gh, repo)
+    for a in alerts:
+        dep = a.get("dependency", {})
+        pkg = dep.get("package", {}).get("name", "?")
+        graph = locks.graph_for(dep.get("manifest_path", ""))
+        if isinstance(graph, str):
+            parents, parent_note = [], graph
+        else:
+            parents = top_level_parents(pkg, *graph)
+            parent_note = "" if parents else "not in current lockfile"
+        result["alerts"].append({
+            "number": a.get("number"), "state": a.get("state"), "package": pkg,
+            "scope": dep.get("scope"), "manifest": dep.get("manifest_path"),
+            "severity": (a.get("security_advisory") or {}).get("severity"),
+            "parents": parents, "parent_note": parent_note,
+            "prs": [p["number"] for p in prs if pr_mentions(p, pkg)],
+        })
+    result["prs"] = [{k: pr[k] for k in ("number", "title", "headRefName", "state", "outcome", "createdAt",
+                                          "ci_minutes")} for pr in prs]
+    result["summary"] = summarize(result)
+    return result
+
+
+def summarize(result):
+    alerts, prs = result["alerts"], result["prs"]
+    by_state = defaultdict(int)
+    for a in alerts:
+        by_state[a["state"]] += 1
+    outcomes = defaultdict(int)
+    for p in prs:
+        outcomes[p["outcome"]] += 1
+    minutes = sum(p["ci_minutes"] or 0 for p in prs)
+    linked = {n for a in alerts for n in a["prs"]}
+    by_parent = defaultdict(lambda: {"alerts": 0, "prs": set()})
+    for a in alerts:
+        for parent in a["parents"] or [f"({a['parent_note']})"]:
+            by_parent[parent]["alerts"] += 1
+            by_parent[parent]["prs"].update(a["prs"])
+    return {
+        "alerts_total": len(alerts), "alerts_by_state": dict(sorted(by_state.items())),
+        "prs_total": len(prs), "prs_by_outcome": dict(sorted(outcomes.items())),
+        "ci_minutes_total": round(minutes, 1),
+        "ci_minutes_alert_linked": round(sum(p["ci_minutes"] or 0 for p in prs if p["number"] in linked), 1),
+        "parents": sorted(({"parent": k, "alerts": v["alerts"], "prs": sorted(v["prs"])} for k, v in by_parent.items()),
+                          key=lambda r: (-r["alerts"], r["parent"])),
+    }
+
+
+# ---- output -----------------------------------------------------------------------------------------
+
+def render_markdown(report):
+    out = [f"# Dependabot churn report", "",
+           f"Generated {report['generated']} for {len(report['repos'])} repos (read-only, via `gh`).", "",
+           "## Headline", "",
+           "| Repo | Alerts | open / fixed / dismissed | Dependabot PRs | merged / closed / superseded / open | CI min |",
+           "|---|---|---|---|---|---|"]
+    tot = defaultdict(float)
+    for r in report["repos"]:
+        if "summary" not in r or not r.get("accessible", True):
+            out.append(f"| {r['repo']} | inaccessible | | | | |")
+            continue
+        s = r["summary"]
+        st, oc = s["alerts_by_state"], s["prs_by_outcome"]
+        dismissed = st.get("dismissed", 0) + st.get("auto_dismissed", 0)
+        out.append(f"| {r['repo']} | {s['alerts_total']} | {st.get('open', 0)} / {st.get('fixed', 0)} / {dismissed} "
+                   f"| {s['prs_total']} | {oc.get('merged', 0)} / {oc.get('closed', 0)} / {oc.get('superseded', 0)} / "
+                   f"{oc.get('open', 0)} | {s['ci_minutes_total']} |")
+        tot["alerts"] += s["alerts_total"]
+        tot["prs"] += s["prs_total"]
+        tot["min"] += s["ci_minutes_total"]
+    out += ["", f"**Totals:** {int(tot['alerts'])} alerts, {int(tot['prs'])} Dependabot PRs, "
+            f"{round(tot['min'], 1)} CI minutes on those PRs.", ""]
+    for r in report["repos"]:
+        out += [f"## {r['repo']}", ""]
+        for e in r["errors"]:
+            out.append(f"- Could not read {e}")
+        if not r.get("accessible", True):
+            out += ["- Repo inaccessible or no permission; nothing collected, nothing worked around.", ""]
+            continue
+        s = r["summary"]
+        out += [f"- Alerts by state: {s['alerts_by_state'] or 'none'}",
+                f"- PRs by outcome: {s['prs_by_outcome'] or 'none'}",
+                f"- CI minutes on PRs linked to an alert: {s['ci_minutes_alert_linked']} of {s['ci_minutes_total']}", ""]
+        if s["parents"]:
+            out += ["| Top-level parent | Alerts | Linked PRs |", "|---|---|---|"]
+            out += [f"| {p['parent']} | {p['alerts']} | {', '.join('#' + str(n) for n in p['prs']) or '-'} |"
+                    for p in s["parents"]]
+            out.append("")
+    out += ["## Method and limits", "",
+            "- Parents come from the default-branch lockfile today (pnpm-lock.yaml v9, package-lock.json v2/v3), matched by "
+            "package name. Removed or upgraded packages show \"not in current lockfile\"; Swift and other lockfiles are unsupported.",
+            "- An alert is tied to PRs when its package name appears in the PR title or branch. Grouped PRs count in the totals only.",
+            "- Superseded = closed unmerged, with a later Dependabot PR on the same branch family.",
+            "- CI minutes are wall-clock time of `pull_request` runs on the PR branch, not billed minutes (billing rounds up per job).",
+            ""]
+    return "\n".join(out)
+
+
+def load_repos(args):
+    if args.repos:
+        names = args.repos.split(",")
+    elif args.repos_file:
+        with open(args.repos_file, encoding="utf-8") as f:
+            names = [ln.split("#")[0].strip() for ln in f]
+    elif os.environ.get("DEP_CHURN_REPOS"):
+        names = os.environ["DEP_CHURN_REPOS"].split(",")
+    else:
+        names = DEFAULT_REPOS
+    return [n.strip() for n in names if n.strip()]
+
+
+def main(argv=None, gh=run_gh):
+    ap = argparse.ArgumentParser(description="Dependabot churn report (read-only).")
+    ap.add_argument("--repos", help="comma-separated owner/name list")
+    ap.add_argument("--repos-file", help="file with one owner/name per line")
+    ap.add_argument("--markdown", help="write Markdown here instead of stdout")
+    ap.add_argument("--json", help="write the JSON report here")
+    args = ap.parse_args(argv)
+    repos = load_repos(args)
+    report = {"generated": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z"),
+              "repos": [collect_repo(gh, r) for r in repos]}
+    md = render_markdown(report)
+    if args.markdown:
+        with open(args.markdown, "w", encoding="utf-8") as f:
+            f.write(md)
+    else:
+        sys.stdout.write(md)
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2)
+            f.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
