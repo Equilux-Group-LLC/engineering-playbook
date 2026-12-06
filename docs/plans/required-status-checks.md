@@ -2,6 +2,8 @@
 
 **Status:** Plan only. Nothing in this document has been applied. Every write below needs the owner's explicit
 approval, per repository.
+**Decision D1 (2026-12-06): stay on the GitHub Free tier.** Sections 4 to 7 therefore stay *dormant*: they apply only
+if the plan changes. Section 9 is the plan that works on Free.
 **Date:** 2026-12-06 (state read with read-only `gh api` calls on this date)
 **Related:** Equilux-Group-LLC/engineering-playbook#28 (epic), #31 (workstream C); depends on task C1 (the
 aggregate `PR Checks` job in the shared `verify.yml`); unblocks C4 and workstream D.
@@ -26,7 +28,7 @@ Only `engineering-playbook` (public) has rulesets, and it already requires check
 | b. Org to Team only | Covers the four org repos; `nursing-calendar` (personal repo) stays unenforced. | Cheaper; leaves one repo uncovered. |
 | c. Stay on Free | No server-side enforcement. The only substitute is a convention: the agent or human merges only when `gh pr checks` is green. | C4 auto-merge and workstream D cannot ship. Not recommended. |
 
-Recommendation: **a**. Everything below assumes a or b and is written so the API calls are ready once the plan
+Owner chose **c** (Free); a and b are paid, so they are off the table for now. Sections 4 to 7 assume a or b and is written so the API calls are ready once the plan
 changes. Before relying on any of it, re-run the "verify the plan" step in section 6: it is one read-only call.
 
 ## 2. Current state per repo
@@ -219,7 +221,7 @@ access to the settings UI as the fallback.
 
 ## 8. Approvals needed from the owner
 
-1. **D1:** upgrade the org (and optionally the personal account), or stay on Free and drop C4/D. (Blocks all but the playbook.)
+1. ~~D1~~ Decided: stay on Free. Remaining approvals apply only if that changes, plus section 9.
 2. Approval to create a ruleset in each of the five repos, one by one, after steps 1 and 2 of the rollout.
 3. **Q1:** should the aggregate cover `secrets`, `issue-link` and `tests-changed`, or are those required separately?
 4. **Q2:** may direct pushes to the default branch stay possible, or add the `pull_request` rule?
@@ -227,3 +229,24 @@ access to the settings UI as the fallback.
 6. **Q4:** include `nursing-calendar` and its `develop`-branch target, and adopt the shared `verify.yml` there first?
 7. Whether the playbook stays out of C2's scope (recommended: it is already enforced).
 8. Permission, per repo, to set `allow_auto_merge` when C4 starts (separate approval then).
+
+## 9. The plan on the Free tier (current decision)
+
+Policy: until the owner says otherwise, all code work and related platforms depend only on the free account tier
+(recorded in `AGENTS.md`).
+
+- **C2 for the five private repos: not applicable.** Nothing can be enforced server-side. Do not create rulesets or
+  protections; the API refuses. Keep section 4's JSON for a future plan change.
+- **`engineering-playbook`:** already enforced and free (public repo). No change.
+- **C1 still ships.** The aggregate `PR Checks` job stays useful as the single signal a human, an agent or a workflow
+  reads, even though GitHub cannot enforce it.
+- **Convention in place of enforcement:** merge only when the aggregate (or `gh pr checks`) is green. The owner
+  already merges every PR by hand, so this holds in practice.
+- **C4 without GitHub auto-merge.** Native auto-merge needs a branch rule on private repos, so it is unavailable.
+  A free substitute is a workflow that runs on completion of the PR workflow, confirms the aggregate check
+  succeeded on the PR head SHA, and merges patch/minor Dependabot PRs itself with `gh pr merge`. Merging through the
+  API needs no branch rule. Caveats for the C4 design: it needs `pull-requests: write` and `contents: write`; merges
+  made with `GITHUB_TOKEN` do not start further workflows (so deploy must not hang off a push trigger it created
+  that way); it must re-check the SHA at merge time (`--match-head-commit`); and without an enforced rule a bug in it
+  can merge a red PR, so keep it narrow (Dependabot author, allowed update types, aggregate green) and add a test.
+- **Revisit** when a paid plan is acceptable: then apply sections 4 to 7.
