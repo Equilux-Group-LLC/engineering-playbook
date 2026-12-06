@@ -14,5 +14,5 @@ branch (`main`). Let that automation close issues; never close an issue by hand 
 - Before opening a pull request, confirm: it targets `main`; the description has `Closes #N`; at least one
   commit for the issue carries a closing keyword.
 
-The `PR Issue Link` check (`scripts/issue-link.sh`) enforces the pull request rule. Other repositories can call
-`.github/workflows/issue-link.yml@v1`.
+The `PR Issue Link` check (`scripts/issue-link.sh`) enforces the pull request rule; only pull requests authored
+by `dependabot[bot]` are exempt. Other repositories can call `.github/workflows/issue-link.yml@v1`.

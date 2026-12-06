@@ -35,7 +35,7 @@ mkdir -p "$r2/internal" "$r2/tests"; echo x > "$r2/internal/x.go"; echo x > "$r2
 expect_status "tests-changed: tests/ directory counts" 0 bash -c "cd '$r2' && bash '$root/scripts/tests-changed.sh' $b2 HEAD"
 
 # ---- issue-link.sh ----
-il() { env BASE_REF="${2:-main}" DEFAULT_BRANCH=main PR_BODY="$1" bash "$root/scripts/issue-link.sh"; }
+il() { env BASE_REF="${2:-main}" DEFAULT_BRANCH=main PR_BODY="$1" PR_AUTHOR="${3:-octocat}" bash "$root/scripts/issue-link.sh"; }
 expect_status "issue-link: Closes #N passes" 0 il $'## What & why\nCloses #12'
 expect_status "issue-link: Fixes owner/repo#N passes" 0 il 'Fixes Equilux-Group-LLC/engineering-playbook#3'
 expect_status "issue-link: lowercase resolves passes" 0 il 'resolves #7 and more'
@@ -46,6 +46,22 @@ expect_status "issue-link: placeholder fails" 1 il 'Closes #'
 expect_status "issue-link: No issue without reason fails" 1 il 'No issue:'
 expect_status "issue-link: keyword inside a word fails" 1 il 'Encloses #12'
 expect_status "issue-link: non-default base skips" 0 il '' release/1.x
+# Dependabot writes its own description, so its PRs are exempt. Only that exact author is.
+dep_body=$'Bumps example-package from 1.0.0 to 1.0.1.\n\nRelease notes: fixes a crash.'
+expect_status "issue-link: Dependabot PR without a closing line passes" 0 il "$dep_body" main 'dependabot[bot]'
+out="$(il "$dep_body" main 'dependabot[bot]' 2>&1)"
+[[ "$out" == *"PASS (exempt)"*"dependabot[bot]"* ]] && ok "issue-link: Dependabot exemption says why" || bad "issue-link: Dependabot exemption says why" "$out"
+expect_status "issue-link: the same description from a person fails" 1 il "$dep_body" main octocat
+for who in dependabot 'dependabotb' 'Dependabot[bot]' 'dependabot[bot]x' 'renovate[bot]' 'github-actions[bot]'; do
+  expect_status "issue-link: author '$who' is not exempt" 1 il "$dep_body" main "$who"
+done
+expect_status "issue-link: unset author is not exempt" 1 env -u PR_AUTHOR BASE_REF=main PR_BODY="$dep_body" bash "$root/scripts/issue-link.sh"
+# The exemption trusts PR_AUTHOR, so both workflows must take it from the PR's author, not from who ran the job.
+for wf in issue-link.yml pr-issue-link.yml; do
+  grep -qE '^[[:space:]]+PR_AUTHOR: \$\{\{ github\.event\.pull_request\.user\.login \}\}$' "$root/.github/workflows/$wf" \
+    && ! grep -q 'github\.actor' "$root/.github/workflows/$wf" \
+    && ok "issue-link: $wf passes the PR author through env" || bad "issue-link: $wf passes the PR author through env"
+done
 
 # ---- run-contract.sh ----
 p="$work/rc-npm"; mkdir -p "$p"; echo '{"scripts":{"verify":"echo ran-npm-verify"}}' > "$p/package.json"
