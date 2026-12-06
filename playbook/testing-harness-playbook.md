@@ -3,7 +3,7 @@
 A portable, technology-agnostic specification for an automated test harness that an AI coding agent
 (Cursor, Claude Code, or similar) can **set up once and then keep current on every change**.
 
-Version unreleased (releases are tagged `vX.Y.Z`; see the repository's releases). The canonical copy lives at
+The canonical copy lives at
 <https://github.com/Equilux-Group-LLC/engineering-playbook/blob/main/playbook/testing-harness-playbook.md>. Every other copy
 (your Mac, individual repositories) is a pointer or a synced copy of that file.
 Propose changes there by pull request; don't fork the rules per project. Platform tool choices belong in a
