@@ -3,9 +3,9 @@
 A portable, technology-agnostic specification for an automated test harness that an AI coding agent
 (Cursor, Claude Code, or similar) can **set up once and then keep current on every change**.
 
-Version unreleased (the release workflow stamps this from the tag). The canonical copy lives at
+Version unreleased (releases are tagged `vX.Y.Z`; see the repository's releases). The canonical copy lives at
 <https://github.com/Equilux-Group-LLC/engineering-playbook/blob/main/playbook/testing-harness-playbook.md>. Every other copy
-(your Mac, your Claude account skill, individual repositories) is a pointer or a synced copy of that file.
+(your Mac, individual repositories) is a pointer or a synced copy of that file.
 Propose changes there by pull request; don't fork the rules per project. Platform tool choices belong in a
 profile (`profiles/<platform>.md`); project-specific rules belong in the project's own invariant catalog
 (Part 5) and AGENTS.md.
@@ -480,7 +480,7 @@ with reasons.
 | Every change | Apply the Part 4 matrix. Update test builders when the schema changes. |
 | Every failing CI run | Root-cause it. "Flaky" isn't a root cause: make the test deterministic in the same PR or open a tracked issue with the failing seed/log. |
 | Monthly (or on the maintenance prompt) | Remove dead tests for deleted code; raise the coverage ratchet if coverage rose; list the 10 slowest tests and speed them up; confirm every invariant catalog entry still has a passing test; update tool versions. |
-| After any release | Re-upload the skill zip (`testing-harness-skill.zip` from the GitHub release) to the Claude account (Settings -> Capabilities -> Skills) and confirm `references/` is listed in the uploaded skill. |
+| After any release | Pull the new release into the local clone (`git -C ~/Developer/engineering-playbook pull`), which updates the skill through its symlink |
 
 ---
 
@@ -546,7 +546,6 @@ One canonical source, everything else points to it or syncs from it.
 | **App repos and other `Equilux-Group-LLC` repositories** (Tier 3) | `.equilux.yml` (when created from a template), `docs/testing-harness-playbook.md` (synced copy), `.cursor/rules/testing.mdc`, an AGENTS.md testing block, CI callers pinned to `@v1`, `lefthook.yml`, `test/invariants/CATALOG.yaml`. The PR template is inherited from `Equilux-Group-LLC/.github` | Re-run `bootstrap-repo.sh`; managed files refresh, project-owned starters are left alone. CI picks up fixes to `@v1` automatically |
 | **`caobhin/.github`** (public) | Default PR template for personal repositories and a README pointing here. Personal repositories call the same `Equilux-Group-LLC/engineering-playbook` reusable workflows | Same `sync-dotgithub.sh` run |
 | **This Mac** | A clone at `~/Developer/engineering-playbook`; `~/.claude/skills/testing-harness` symlinked into it; a marked block in `~/.claude/CLAUDE.md`; a Cursor user rule | `git -C ~/Developer/engineering-playbook pull` (or re-run `install-local.sh`) |
-| **Claude account (claude.ai, Claude Code on the web)** | The `testing-harness` skill uploaded as a zip | Re-upload `dist/testing-harness-skill.zip` (built by `scripts/build-skill-zip.sh`) after a playbook release |
 
 ### Where each concern lives
 

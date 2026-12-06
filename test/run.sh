@@ -262,13 +262,6 @@ expect_status "install-local: uninstall" 0 run_install --uninstall
   && ok "install-local: uninstall removes the test-auditor link" || bad "install-local: uninstall removes the test-auditor link"
 [[ ! -e "$fakehome/.claude/skills/testing-harness" && ! -e "$fakehome/.claude/skills/equilux-design-system" ]] && ! grep -q 'equilux-testing-harness\|equilux-issue-linking' "$fakehome/.claude/CLAUDE.md" && grep -q 'My own rule.' "$fakehome/.claude/CLAUDE.md" && ok "install-local: uninstall cleans up" || bad "install-local: uninstall cleans up"
 
-# ---- skill zip ----
-z="$work/skill.zip"
-bash "$root/scripts/build-skill-zip.sh" "$z" >/dev/null
-unzip -l "$z" | grep -q 'testing-harness/SKILL.md' && [[ "$(unzip -p "$z" testing-harness/references/testing-harness-playbook.md | head -1)" == "# Testing Harness Playbook" ]] \
-  && ok "build-skill-zip: contains SKILL.md and real playbook text" || bad "build-skill-zip"
-expect_status "build-skill-zip: unknown skill fails" 1 bash "$root/scripts/build-skill-zip.sh" "$work/x.zip" no-such-skill
-
 # ---- stamp-version.sh ----
 # Runs against a copy of the layout, so the committed "unreleased" line is never touched.
 st="$work/stamp"; mkdir -p "$st/scripts" "$st/playbook" "$st/skills/testing-harness/references"

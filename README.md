@@ -24,7 +24,7 @@ The two `.github` repositories ([org](https://github.com/Equilux-Group-LLC/.gith
 | [`templates/`](templates) | Starter files the bootstrap script copies into a project, and the `verify` skill platform templates copy (`templates/claude/skills/verify/`) |
 | [`skills/testing-harness/`](skills/testing-harness) | Claude skill (Claude Code on your Mac and your claude.ai account) |
 | [`claude/`](claude) | Global Claude Code blocks (testing, issue auto-close), the read-only `test-auditor` subagent, and Cursor user rule |
-| [`scripts/`](scripts) | `install-local.sh` (Mac), `bootstrap-repo.sh` (per project), `sync-dotgithub.sh`, `guard-test-weakening.sh` (Claude Code hook), `check-conformance.sh`, CI helpers, `build-skill-zip.sh` |
+| [`scripts/`](scripts) | `install-local.sh` (Mac), `bootstrap-repo.sh` (per project), `sync-dotgithub.sh`, `guard-test-weakening.sh` (Claude Code hook), `check-conformance.sh`, CI helpers |
 | [`AGENTS.md`](AGENTS.md) | Rules for agents working in this repository, including issue auto-close keywords |
 | [`test/`](test) | Self-tests for every script (`bash test/run.sh`) |
 
@@ -40,9 +40,6 @@ This clones this repository to `~/Developer/engineering-playbook`, links the ski
 marked blocks to `~/.claude/CLAUDE.md` (testing, and the issue auto-close rule for commits and PRs), and copies a Cursor user rule to your clipboard to paste into
 **Cursor → Settings → Rules → User Rules**. Update later with `git -C ~/Developer/engineering-playbook pull`.
 Undo with `bash ~/Developer/engineering-playbook/scripts/install-local.sh --uninstall`.
-
-**Your Claude account** (claude.ai and Claude Code on the web): download `testing-harness-skill.zip` from the [latest release](../../releases/latest) and upload it under
-**Settings → Capabilities → Skills**. Re-upload after each release.
 
 **A project repository:**
 
@@ -67,5 +64,5 @@ jobs:
 
 You need to open a pull request. `Self Test` must pass: it lints every script and workflow and runs `test/run.sh`.
 To release, run **Actions → Release → Run workflow** on `main` with a version such as `1.2.0`. It runs the
-self-tests, tags `v1.2.0`, publishes a release with the skill zip attached, and moves the `v1` tag. Breaking
+self-tests, tags `v1.2.0`, publishes a release with generated notes, and moves the `v1` tag. Breaking
 changes for callers go to a new major version (`2.0.0` creates `v2`).

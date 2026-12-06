@@ -9,7 +9,7 @@ The full specification is `references/testing-harness-playbook.md`. Read the par
 Part 4 (layers and the change-type matrix) for any code change, Part 5 (invariant catalog) when data paths,
 roles or credentials change, Part 9 (bootstrap) when setting a project up, Part 8 for maintenance duties.
 
-If `references/` is missing (a partial install or an old zip), read the playbook from the first place that
+If `references/` is missing (a partial install), read the playbook from the first place that
 has it: the project's `docs/testing-harness-playbook.md`, `~/Developer/engineering-playbook/playbook/`, or
 <https://github.com/Equilux-Group-LLC/engineering-playbook/blob/main/playbook/testing-harness-playbook.md>.
 If none is reachable, follow the rules in this file and say that you could not read the playbook.
