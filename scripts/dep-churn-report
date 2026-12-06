@@ -25,14 +25,15 @@ Known limits (also printed in the report):
     ("Bump the x group") do not name their members there, so they count in the repo totals but not per alert.
   * "Superseded" means closed without merging while a later Dependabot PR exists on the same branch family
     (the branch name minus its version or hash suffix).
-  * CI minutes are the billable runner minutes GitHub reports for the `pull_request` workflow runs on the PR
-    branch (the run "timing" endpoint), summed over all runner OSes. macOS and Windows multipliers are not
+  * CI minutes are the job durations (start to finish, each rounded up to a whole minute, queue time excluded)
+    of the `pull_request` workflow runs on the PR branch, summed. macOS and Windows multipliers are not
     applied, so the figure is raw runner time, not cost. Runs GitHub no longer returns are not counted.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import subprocess
@@ -240,20 +241,24 @@ def pr_mentions(pr, package):
 
 
 def ci_minutes(gh, repo, pr):
-    """Billable minutes (runner time, all OSes, unmultiplied) summed over the PR branch's pull_request runs."""
+    """Runner minutes: each job's start-to-finish time rounded up to a whole minute, summed over the PR
+    branch's pull_request runs. Queue time is excluded; OS multipliers are not applied."""
     try:
         runs = json.loads(gh(["api", f"repos/{repo}/actions/runs?branch={pr['headRefName']}"
                                      "&event=pull_request&per_page=100"])).get("workflow_runs", [])
     except GhError:
         return None
-    total_ms = 0
+    minutes = 0
     for run in runs:
         try:
-            timing = json.loads(gh(["api", f"repos/{repo}/actions/runs/{run['id']}/timing"]))
+            jobs = json.loads(gh(["api", f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100"])).get("jobs", [])
         except GhError:
             continue
-        total_ms += sum(v.get("total_ms", 0) for v in timing.get("billable", {}).values())
-    return round(total_ms / 60000, 1)
+        for job in jobs:
+            start, end = parse_time(job.get("started_at")), parse_time(job.get("completed_at"))
+            if start and end and end > start:
+                minutes += math.ceil((end - start).total_seconds() / 60)
+    return minutes
 
 
 def collect_repo(gh, repo):
@@ -371,7 +376,7 @@ def render_markdown(report):
             "package name. Removed or upgraded packages show \"not in current lockfile\"; Swift and other lockfiles are unsupported.",
             "- An alert is tied to PRs when its package name appears in the PR title or branch. Grouped PRs count in the totals only.",
             "- Superseded = closed unmerged, with a later Dependabot PR on the same branch family.",
-            "- CI minutes are billable runner minutes of `pull_request` runs on the PR branch (run timing endpoint), summed over OSes without macOS/Windows multipliers.",
+            "- CI minutes are job durations (each rounded up to a minute, queue time excluded) of `pull_request` runs on the PR branch, without macOS/Windows multipliers.",
             ""]
     return "\n".join(out)
 
