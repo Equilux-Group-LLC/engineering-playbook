@@ -324,6 +324,7 @@ files. Required checks, all of which MUST pass:
 | `coverage` | Changed-line coverage ≥ the profile's floor (80% by default); total coverage must not decrease (ratchet); per-target floors where the profile sets them |
 | `tests-changed` | Fails if source files changed but no test files changed, unless the PR has the `no-test-needed` label **and** a one-line reason in the PR body |
 | `e2e` | L5 suite (when applicable) |
+| `issue-link` | A PR into the default branch closes its issue (`Closes #N`, `Fixes #N` or `Resolves #N`) or says `No issue: <reason>`. PRs into other branches pass, and so do PRs authored by `dependabot[bot]`, which writes its own description; no other author is exempt |
 | `review` | Independent AI review against the project rules file and the profile's review rubric; verdict must be READY or every finding dismissed with a reason |
 
 The `review` check has its own acceptance test: the seeded-defect test in the repository's profile
@@ -569,6 +570,7 @@ template from `template_ref` to its latest release and apply that diff by pull r
 | `secret-scan.yml` | `secrets` | `gitleaks-version` |
 | `verify.yml` | `verify`, `coverage` | `verify-command` (default `verify`), `setup-command`, `coverage-report`, `changed-line-coverage` (default 80), `toolkit-ref`, `runs-on` (JSON, default `'"ubuntu-latest"'`; for example `'["self-hosted","macOS","ARM64","ios"]'`), `docs-pattern` (default `^(docs/|.*\.md$)`), `docs-exclude-pattern`, `skip-drafts` (default `false`) |
 | `tests-changed.yml` | `tests-changed` | `source-pattern`, `test-pattern`, `opt-out-label` (default `no-test-needed`) |
+| `issue-link.yml` | `issue-link` | `toolkit-ref` |
 | `ai-review.yml` | `review` | `rules-file` (default `AGENTS.md`), `profile` (`base`, `web` or `ios`; default `base`) appends `profiles/<profile>/review-rubric.md`, `toolkit-ref`; secret `CLAUDE_CODE_OAUTH_TOKEN` |
 
 `verify.yml` installs the toolchain from `mise.toml` / `.tool-versions` when present (any language), and
