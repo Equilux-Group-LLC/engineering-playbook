@@ -61,6 +61,12 @@ jobs:
       coverage-report: coverage/lcov.info
 ```
 
+`verify.yml` sorts each pull request by its changed paths (`scripts/verify-scope.sh`): docs only skips the build;
+only `Edge/` runs the Edge checks on `ubuntu-latest`; only Swift paths runs the Swift stages on your `runs-on`
+runner; anything mixed or unknown runs the full verify. It always ends with one job, `PR Checks`, that is green only
+when the jobs the change required are green. Require that check (in a caller it shows as `verify / PR Checks`).
+Inputs: `edge-path` (default `Edge`, empty = no Edge scope) and `swift-pattern` (empty = no Swift scope).
+
 ## Changing anything here
 
 You need to open a pull request. `Self Test` must pass: it lints every script and workflow and runs `test/run.sh`.

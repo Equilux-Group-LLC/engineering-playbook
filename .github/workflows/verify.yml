@@ -17,6 +17,18 @@ name: Verify (reusable)
 # build, tests or coverage steps. Never filter the caller's trigger with `paths` / `paths-ignore` instead: a
 # required check whose workflow never starts stays "Expected" and blocks the merge. With `skip-drafts: true`,
 # add `ready_for_review` to the caller's `pull_request.types` so marking the PR ready runs the full verify.
+#
+# Path scopes (issue #31): scripts/verify-scope.sh sorts a pull request by what it changes.
+#   skip   docs only (or a draft with skip-drafts)  -> `verify` on ubuntu-latest, no build (as above)
+#   edge   only `edge-path` (default Edge/) + docs   -> `edge` job on ubuntu-latest: typecheck, test, audit and the
+#                                                       dependency floor test; the `verify` job (the Mac) is skipped
+#   swift  only `swift-pattern` paths + docs         -> `verify` on `runs-on`, the `edge` job is skipped
+#   full   anything else, mixed, unknown, or not a PR -> `verify` on `runs-on` (the safe default)
+# `edge` and `swift` need `edge-path` / `swift-pattern`: a repo without Edge/ or without Swift leaves the input empty
+# or never touches those paths, and gets skip or full. The one job named `PR Checks` always runs, needs every job
+# above and succeeds only when the jobs the scope required succeeded; a job skipped by the filter does not count
+# against it. Require that one check (seen in a caller as `<caller job id> / PR Checks`) in the ruleset, not the
+# individual jobs, so a path filter can never leave a required check "Expected".
 
 on:
   workflow_call:
@@ -66,9 +78,28 @@ on:
         description: Skip the build, tests and coverage on draft pull requests. Add ready_for_review to the caller's types.
         type: boolean
         default: false
+      edge-path:
+        description: >-
+          Directory of a Node backend (the Edge Worker). A pull request that changes only it (and docs) runs the
+          `edge` job on ubuntu-latest instead of the full verify. It needs package.json with `typecheck` and `test`
+          scripts and a lockfile, and optionally `test:floor`. Empty = no edge scope.
+        type: string
+        default: Edge
+      swift-pattern:
+        description: >-
+          Extended regex for Swift and Xcode paths. A pull request that changes only these (and docs) runs the
+          full verify on `runs-on` and skips the edge job. Empty = no swift scope.
+        type: string
+        default: '^(App|Packages|Tests|Extensions|Config|Tokens)/|\.xcodeproj/|\.(swift|xctestplan|xcconfig|entitlements|xcstrings)$|^project\.yml$'
 
 permissions:
   contents: read
+
+# A newer push to the same pull request cancels the superseded run. The group name differs from the callers' own
+# `pr-checks-<number>` group: a called workflow that shared the caller's group would cancel itself.
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
@@ -78,6 +109,7 @@ jobs:
     outputs:
       skip: ${{ steps.decide.outputs.skip }}
       reason: ${{ steps.decide.outputs.reason }}
+      scope: ${{ steps.decide.outputs.scope }}
     steps:
       # A pull_request event checks out the test merge commit, whose first parent is the base branch, so the
       # diff between them is exactly what merging the PR changes.
@@ -92,7 +124,9 @@ jobs:
           repository: Equilux-Group-LLC/engineering-playbook
           ref: ${{ inputs.toolkit-ref }}
           path: .harness-toolkit
-          sparse-checkout: scripts/verify-skip.sh
+          sparse-checkout: |
+            scripts/verify-skip.sh
+            scripts/verify-scope.sh
           sparse-checkout-cone-mode: false
 
       - name: Decide
@@ -103,6 +137,8 @@ jobs:
           SKIP_DRAFTS: ${{ inputs.skip-drafts }}
           DOCS_PATTERN: ${{ inputs.docs-pattern }}
           DOCS_EXCLUDE_PATTERN: ${{ inputs.docs-exclude-pattern }}
+          EDGE_PATH: ${{ inputs.edge-path }}
+          SWIFT_PATTERN: ${{ inputs.swift-pattern }}
         run: |
           # No second parent means HEAD is not a PR merge commit: list nothing, which runs the full verify.
           if git -C repo rev-parse -q --verify 'HEAD^2' >/dev/null; then
@@ -110,13 +146,14 @@ jobs:
           else
             : > "$RUNNER_TEMP/changed.txt"
           fi
-          bash .harness-toolkit/scripts/verify-skip.sh < "$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT"
+          bash .harness-toolkit/scripts/verify-scope.sh < "$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT"
 
   verify:
     name: Verify (build / lint / types / tests / coverage)
     needs: changes
     # Runs even if `changes` failed; then SKIP is empty and the full verify runs. Never skip on an error.
-    if: ${{ !cancelled() }}
+    # Only an edge-scoped change (the `edge` job covers it) leaves this job out.
+    if: ${{ !cancelled() && needs.changes.outputs.scope != 'edge' }}
     runs-on: ${{ fromJSON(needs.changes.outputs.skip == 'true' && '"ubuntu-latest"' || inputs.runs-on) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     env:
@@ -227,3 +264,87 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           THRESHOLD: ${{ inputs.changed-line-coverage }}
         run: python3 .harness-toolkit/scripts/diff-coverage.py "$REPORT" "$BASE_SHA" --fail-under "$THRESHOLD"
+
+  # Edge-only pull request: the Worker's own checks on GitHub's Ubuntu, so the Mac mini is not tied up.
+  edge:
+    name: Edge (typecheck / test / audit / dependency floor)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.scope == 'edge' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Check out harness toolkit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: Equilux-Group-LLC/engineering-playbook
+          ref: ${{ inputs.toolkit-ref }}
+          path: .harness-toolkit
+
+      - name: Detect toolchain
+        id: tc
+        env:
+          EDGE_PATH: ${{ inputs.edge-path }}
+        run: |
+          has() { [ -e "$1" ]; }
+          if has mise.toml || has .mise.toml || has .tool-versions; then echo "mise=true" >> "$GITHUB_OUTPUT"; fi
+          if   has "$EDGE_PATH/pnpm-lock.yaml"; then echo "pm=pnpm" >> "$GITHUB_OUTPUT"; echo "cache=pnpm" >> "$GITHUB_OUTPUT"
+          elif has "$EDGE_PATH/yarn.lock";      then echo "pm=yarn" >> "$GITHUB_OUTPUT"; echo "cache=yarn" >> "$GITHUB_OUTPUT"
+          else echo "pm=npm" >> "$GITHUB_OUTPUT"; fi
+          if   has .nvmrc;        then echo "node-file=.nvmrc" >> "$GITHUB_OUTPUT"
+          elif has .node-version; then echo "node-file=.node-version" >> "$GITHUB_OUTPUT"
+          else echo "node-file=$EDGE_PATH/package.json" >> "$GITHUB_OUTPUT"; fi
+          # pnpm/action-setup reads `packageManager`; without it, ask for pnpm 10.
+          if grep -q '"packageManager"' "$EDGE_PATH/package.json"; then echo "pm-field=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Set up tools (mise)
+        if: steps.tc.outputs.mise == 'true'
+        uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
+
+      - name: Set up pnpm
+        if: steps.tc.outputs.mise != 'true' && steps.tc.outputs.pm == 'pnpm'
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          package_json_file: ${{ inputs.edge-path }}/package.json
+          version: ${{ steps.tc.outputs.pm-field == 'true' && '' || '10' }}
+
+      - name: Set up Node.js
+        if: steps.tc.outputs.mise != 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: ${{ steps.tc.outputs.node-file }}
+
+      - name: Edge checks
+        env:
+          CI: "true"
+          EDGE_PATH: ${{ inputs.edge-path }}
+        run: bash .harness-toolkit/scripts/edge-checks.sh "$EDGE_PATH"
+
+  # The one check to require. Always runs; green only when the jobs this pull request's scope required are green.
+  # Never filter it with `if:` on a path or a scope: a required check that is skipped can block the merge.
+  pr-checks:
+    name: PR Checks
+    needs: [changes, verify, edge]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out harness toolkit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: Equilux-Group-LLC/engineering-playbook
+          ref: ${{ inputs.toolkit-ref }}
+          path: .harness-toolkit
+          sparse-checkout: scripts/pr-checks-gate.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Gate
+        env:
+          SCOPE: ${{ needs.changes.outputs.scope }}
+          CHANGES: ${{ needs.changes.result }}
+          VERIFY: ${{ needs.verify.result }}
+          EDGE: ${{ needs.edge.result }}
+        run: bash .harness-toolkit/scripts/pr-checks-gate.sh "$SCOPE" "$CHANGES" "$VERIFY" "$EDGE"

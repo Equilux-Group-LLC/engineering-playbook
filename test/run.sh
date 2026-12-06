@@ -379,6 +379,89 @@ out="$(vs $'docs/a.md\nApp/Sources/App.swift')"
 expect_status "verify-skip: invalid docs-pattern fails" 2 vs 'docs/a.md' DOCS_PATTERN='(docs'
 expect_status "verify-skip: invalid exclude pattern fails" 2 vs 'docs/a.md' DOCS_EXCLUDE_PATTERN='[x'
 
+# ---- verify-scope.sh (issue #31: path-filtered jobs) ----
+# vscope <files> [VAR=value...]: prints "scope|skip" for a newline-separated list of changed files.
+swift_default='^(App|Packages|Tests|Extensions|Config|Tokens)/|\.xcodeproj/|\.(swift|xctestplan|xcconfig|entitlements|xcstrings)$|^project\.yml$'
+vscope_raw() { local files="$1"; shift
+  printf '%s' "$files" | env EVENT_NAME=pull_request IS_DRAFT=false SKIP_DRAFTS=false DOCS_PATTERN="$docs_default" \
+    DOCS_EXCLUDE_PATTERN= EDGE_PATH=Edge SWIFT_PATTERN="$swift_default" "$@" bash "$root/scripts/verify-scope.sh" 2>&1; }
+scopes() { # scopes <name> <want scope> <files> [VAR=value...]
+  local name="$1" want="$2" files="$3"; shift 3
+  local out; out="$(vscope_raw "$files" "$@")"
+  if [[ "$(grep '^scope=' <<<"$out")" == "scope=$want" && "$out" == *$'\n'reason=?* ]]; then ok "verify-scope: $name"
+  else bad "verify-scope: $name" "want scope=$want: $out"; fi; }
+scopes "Edge-only change is edge" edge $'Edge/src/index.ts\nEdge/package.json\nEdge/pnpm-lock.yaml'
+scopes "Edge plus docs is still edge" edge $'Edge/src/index.ts\ndocs/ci.md\nREADME.md'
+scopes "Swift-only change is swift" swift $'App/Sources/App.swift\nPackages/Identity/Sources/X.swift'
+scopes "Swift project file is swift" swift 'MainApp.xcodeproj/project.pbxproj'
+scopes "Swift plus docs is still swift" swift $'App/Sources/App.swift\ndocs/a.md'
+scopes "Edge plus Swift is full" full $'Edge/src/index.ts\nApp/Sources/App.swift'
+scopes "unknown path is full" full 'scripts/verify'
+scopes "Edge plus an unknown path is full" full $'Edge/src/index.ts\nscripts/verify'
+scopes "Swift plus an unknown path is full" full $'App/Sources/App.swift\nlefthook.yml'
+scopes "workflow change is full" full '.github/workflows/pr-checks.yml'
+scopes "root package.json is full" full 'package.json'
+scopes "docs the verify reads (excluded) are full" full $'Edge/src/a.ts\ndocs/recipes/x.md' DOCS_EXCLUDE_PATTERN='^docs/recipes/'
+scopes "docs-only change is skip" skip $'docs/a.md\nREADME.md'
+scopes "empty file list is full" full ''
+scopes "push to main is full" full 'Edge/src/index.ts' EVENT_NAME=push
+scopes "workflow_dispatch is full" full 'Edge/src/index.ts' EVENT_NAME=workflow_dispatch
+scopes "draft with skip-drafts is skip" skip 'App/Sources/App.swift' IS_DRAFT=true SKIP_DRAFTS=true
+scopes "draft without skip-drafts classifies by path" edge 'Edge/src/index.ts' IS_DRAFT=true
+scopes "lookalike directory Edge-tools is full" full 'Edge-tools/run.ts'
+scopes "lookalike file EdgeFoo is full" full 'EdgeFoo.ts'
+scopes "lowercase edge/ is full (paths are case-sensitive)" full 'edge/src/index.ts'
+scopes "EDGE_PATH with trailing slash works" edge 'Edge/src/index.ts' EDGE_PATH=Edge/
+scopes "repo without an Edge directory (EDGE_PATH empty): Edge path is full" full 'Edge/src/index.ts' EDGE_PATH=
+scopes "repo without Swift (SWIFT_PATTERN empty): app source is full" full 'src/app.ts' SWIFT_PATTERN=
+scopes "repo without Swift: Swift-looking path is full" full 'App/Sources/App.swift' SWIFT_PATTERN=
+scopes "repo without Swift: Edge-only is still edge" edge 'Edge/src/index.ts' SWIFT_PATTERN=
+scopes "custom EDGE_PATH worker/ is edge" edge 'worker/src/a.ts' EDGE_PATH=worker
+out="$(vscope_raw 'docs/a.md')"
+[[ "$(grep '^skip=' <<<"$out")" == skip=true ]] && ok "verify-scope: docs-only keeps skip=true for the verify job" || bad "verify-scope: docs-only keeps skip=true for the verify job" "$out"
+out="$(vscope_raw 'Edge/src/a.ts')"
+[[ "$(grep '^skip=' <<<"$out")" == skip=false ]] && ok "verify-scope: edge scope has skip=false" || bad "verify-scope: edge scope has skip=false" "$out"
+out="$(vscope_raw $'Edge/src/a.ts\nscripts/verify')"
+[[ "$out" == *"scripts/verify"* ]] && ok "verify-scope: full reason names the path that forced it" || bad "verify-scope: full reason names the path that forced it" "$out"
+expect_status "verify-scope: invalid swift-pattern fails" 2 vscope_raw 'App/a.swift' SWIFT_PATTERN='(App'
+expect_status "verify-scope: invalid docs-pattern fails" 2 vscope_raw 'docs/a.md' DOCS_PATTERN='(docs'
+
+# ---- pr-checks-gate.sh ----
+gate() { bash "$root/scripts/pr-checks-gate.sh" "$@"; }  # <scope> <changes> <verify> <edge>
+expect_status "pr-checks-gate: full, verify success" 0 gate full success success skipped
+expect_status "pr-checks-gate: swift, verify success" 0 gate swift success success skipped
+expect_status "pr-checks-gate: skip (docs), verify success" 0 gate skip success success skipped
+expect_status "pr-checks-gate: edge, edge success, verify skipped" 0 gate edge success skipped success
+expect_status "pr-checks-gate: full, verify failure" 1 gate full success failure skipped
+expect_status "pr-checks-gate: edge, edge failure" 1 gate edge success skipped failure
+expect_status "pr-checks-gate: edge, edge skipped is not success" 1 gate edge success skipped skipped
+expect_status "pr-checks-gate: full, verify skipped is not success" 1 gate full success skipped skipped
+expect_status "pr-checks-gate: full, verify cancelled" 1 gate full success cancelled skipped
+expect_status "pr-checks-gate: edge, edge cancelled" 1 gate edge success skipped cancelled
+expect_status "pr-checks-gate: skipped-by-filter edge job may not hide a verify failure" 1 gate full success failure success
+expect_status "pr-checks-gate: edge scope, stray verify failure fails" 1 gate edge success failure success
+expect_status "pr-checks-gate: changes failed, scope empty: full verify required" 0 gate "" failure success skipped
+expect_status "pr-checks-gate: changes failed, verify failed" 1 gate "" failure failure skipped
+expect_status "pr-checks-gate: unknown scope means full" 1 gate bogus success skipped success
+expect_status "pr-checks-gate: unknown scope, verify success" 0 gate bogus success success skipped
+expect_status "pr-checks-gate: missing arguments fail" 1 gate full
+
+# ---- edge-checks.sh ----
+ec() { bash "$root/scripts/edge-checks.sh" --plan "$@"; }
+p="$work/edge-pnpm"; mkdir -p "$p"; echo '{"scripts":{"typecheck":"x","test":"x","test:floor":"x"}}' > "$p/package.json"; : > "$p/pnpm-lock.yaml"
+out="$(ec "$p" 2>&1)"
+[[ "$out" == *"pnpm install --frozen-lockfile"* && "$out" == *"pnpm run typecheck"* && "$out" == *"pnpm run test"* && "$out" == *"pnpm audit"* && "$out" == *"pnpm run test:floor"* ]] \
+  && ok "edge-checks: pnpm plan has install, typecheck, test, audit, floor" || bad "edge-checks: pnpm plan has install, typecheck, test, audit, floor" "$out"
+p="$work/edge-npm"; mkdir -p "$p"; echo '{"scripts":{"typecheck":"x","test":"x"}}' > "$p/package.json"; : > "$p/package-lock.json"
+out="$(ec "$p" 2>&1)"
+[[ "$out" == *"npm ci"* && "$out" == *"npm audit"* && "$out" != *"plan: (${p}) npm run test:floor"* && "$out" == *"floor"*"skipped"* ]] \
+  && ok "edge-checks: npm plan, floor skipped loudly when the script is absent" || bad "edge-checks: npm plan, floor skipped loudly when the script is absent" "$out"
+p="$work/edge-notypecheck"; mkdir -p "$p"; echo '{"scripts":{"test":"x"}}' > "$p/package.json"
+expect_status "edge-checks: missing typecheck script fails" 2 ec "$p"
+p="$work/edge-notest"; mkdir -p "$p"; echo '{"scripts":{"typecheck":"x"}}' > "$p/package.json"
+expect_status "edge-checks: missing test script fails" 2 ec "$p"
+expect_status "edge-checks: missing directory fails" 2 ec "$work/does-not-exist"
+
 # ---- review and verify workflows ----
 air="$root/.github/workflows/ai-review.yml"
 grep -q 'Bash(gh pr checks:\*)' "$air" && grep -q 'do not run tests, builds or linters yourself' "$air" \
@@ -411,9 +494,9 @@ assert on["docs-pattern"]["default"] == r"^(docs/|.*\.md$)", on["docs-pattern"]
 assert on["docs-exclude-pattern"]["default"] == "", on["docs-exclude-pattern"]
 assert on["skip-drafts"] == {**on["skip-drafts"], "type": "boolean", "default": False}, on["skip-drafts"]
 ch, v = wf["jobs"]["changes"], wf["jobs"]["verify"]
-assert ch["runs-on"] == "ubuntu-latest" and set(ch["outputs"]) == {"skip", "reason"}, ch
-assert any("verify-skip.sh" in s.get("run", "") for s in ch["steps"]), "changes job must call verify-skip.sh"
-assert v["needs"] == "changes" and v["if"] == "${{ !cancelled() }}", (v["needs"], v["if"])
+assert ch["runs-on"] == "ubuntu-latest" and set(ch["outputs"]) == {"skip", "reason", "scope"}, ch
+assert any("verify-scope.sh" in s.get("run", "") for s in ch["steps"]), "changes job must call verify-scope.sh"
+assert v["needs"] == "changes" and v["if"] == "${{ !cancelled() && needs.changes.outputs.scope != \x27edge\x27 }}", (v["needs"], v["if"])
 assert v["env"]["SKIP"] == "${{ needs.changes.outputs.skip }}", v["env"]
 assert "\"ubuntu-latest\"" in v["runs-on"] and "inputs.runs-on" in v["runs-on"], v["runs-on"]
 first, rest = v["steps"][0], v["steps"][1:]
@@ -422,6 +505,28 @@ ungated = [s.get("name", s.get("uses")) for s in rest if not s.get("if", "").sta
 assert not ungated, "steps that ignore SKIP: %s" % ungated'
 python3 -c "$verify_skip" "$vw" 2>"$work/vskip.log" \
   && ok "verify: skip path reports success, fails safe and gates every step" || bad "verify: skip path reports success, fails safe and gates every step" "$(tail -1 "$work/vskip.log")"
+# Issue #31: path-filtered jobs behind one aggregate check that can never be left out of a run.
+verify_scopes='import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1]))
+jobs = wf["jobs"]
+assert set(jobs) == {"changes", "verify", "edge", "pr-checks"}, set(jobs)
+e, g = jobs["edge"], jobs["pr-checks"]
+assert e["runs-on"] == "ubuntu-latest" and "scope == \x27edge\x27" in e["if"], e
+assert e["needs"] == "changes", e["needs"]
+assert g["name"] == "PR Checks", g["name"]
+assert g["if"] == "${{ always() }}", "PR Checks must always run: %r" % g["if"]
+assert set(g["needs"]) == {"changes", "verify", "edge"}, g["needs"]
+assert g["runs-on"] == "ubuntu-latest", g["runs-on"]
+assert wf["concurrency"]["cancel-in-progress"] and "pull_request.number" in wf["concurrency"]["group"], wf["concurrency"]
+assert not wf["concurrency"]["group"].startswith("pr-checks-"), "must not share the caller group"
+inp = wf[True]["workflow_call"]["inputs"]
+assert inp["edge-path"]["default"] == "Edge" and inp["swift-pattern"]["default"], inp
+steps = " ".join(s.get("run", "") for s in g["steps"])
+assert "pr-checks-gate.sh" in steps and "needs.verify.result" in str(g["steps"]) and "needs.edge.result" in str(g["steps"]), g["steps"]'
+python3 -c "$verify_scopes" "$vw" 2>"$work/vscopes.log" \
+  && ok "verify: path-filtered jobs feed one always-running PR Checks aggregate" || bad "verify: path-filtered jobs feed one always-running PR Checks aggregate" "$(tail -1 "$work/vscopes.log")"
+# The swift-pattern default must agree with the one these tests use, or the workflow default is untested.
+grep -qF "$swift_default" "$vw" && ok "verify: swift-pattern default matches the tested pattern" || bad "verify: swift-pattern default matches the tested pattern"
 for wf in "$root"/templates/workflows/*.yml "$root"/dotgithub/org/workflow-templates/*.yml; do
   ! grep -qE '^[[:space:]]*paths(-ignore)?:' "$wf" && ok "templates: $(basename "$wf") has no path filter on its trigger" \
     || bad "templates: $(basename "$wf") has no path filter on its trigger" "a filtered required check never reports"
