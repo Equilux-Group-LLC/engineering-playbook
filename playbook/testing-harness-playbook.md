@@ -236,6 +236,20 @@ The agent MUST use this table to decide which tests a change needs.
 | Dependency upgrade | Full `verify`; no new tests unless behavior changed |
 | Docs or comments only | None |
 
+### Dependency updates
+
+An update tool (Dependabot, for example) opens pull requests that only change versions, so they carry no new
+tests (matrix row above) and pass or fail on `verify` alone. Two rules keep them mergeable:
+
+- **Group packages that must move together.** Packages released as one family, or that require each other's
+  exact versions, go in one group in the update tool's config, so they arrive in one pull request that can
+  pass instead of several that each fail.
+- **Fix a transitive advisory by upgrading the package that pins it.** Use an override or resolution only
+  when no release of that parent contains the fix; comment the advisory and the condition for removing the
+  override.
+
+A platform profile adds anything its runners need (see the iOS profile for self-hosted runners).
+
 ---
 
 ## Part 5: Invariant catalog (template)
