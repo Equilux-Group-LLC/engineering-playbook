@@ -1,8 +1,8 @@
 # ADR-0003: Reduce or isolate dev-tooling dependencies
 
-**Status:** Proposed. Options 1, 2 and 5 are the author's recommendation for the owner to confirm. Decisions A2.3, A2.4
-and C4 are **owner decisions** and stay open until the owner answers them (see "Owner decisions").
-**Date:** 2026-12-06
+**Status:** Partly accepted. The owner decided A2.3, A2.4 and C4 on 2026-12-06 (see "Owner decisions"). Options 1, 2
+and 5 remain **Proposed**: they are the author's recommendation, and the owner has not yet stated a view on them.
+**Date:** 2026-12-06 (decisions A2.3, A2.4 and C4 recorded the same day)
 **Deciders:** engineering-playbook owner
 **Related:** epic Equilux-Group-LLC/engineering-playbook#28 (workstream #29, task A2, issue #41); churn report
 (`scripts/dep-churn-report`, playbook PR #38, posted on #28)
@@ -82,8 +82,8 @@ Edge tests can no longer prove.
 |---|---|---|---|---|---|
 | 1 | Take `drizzle-kit` out of `Edge/` installs | 3 (`esbuild`), plus one override and the unmaintained `@esbuild-kit` chain | S | None | **Do it** |
 | 2 | `@cloudflare/vitest-plugin` → plain `vitest` | 3 (`zod`); `undici`, `ws`, `sharp` stay because `wrangler` keeps `miniflare` | L | High: the tests run against a real D1 | **Do not do it now** |
-| 3 | Classify dev-scope alerts, maybe auto-dismiss | 0 removed; hides up to 57 rows | S (classify) or S (rule) | None, but visibility is lost | **Classify now; no auto-dismiss** (owner decision A2.3) |
-| 4 | Single source for `Edge/` | 0 directly; stops one root cause being fixed three times | M | None | **(a) Keep copy-and-sync, narrowed to the toolchain files** (owner decision A2.4) |
+| 3 | Classify dev-scope alerts, maybe auto-dismiss | 0 removed; hides up to 57 rows | S (classify) or S (rule) | None, but visibility is lost | **Decided (A2.3): classify, no auto-dismiss rule now** |
+| 4 | Single source for `Edge/` | 0 directly; stops one root cause being fixed three times | M | None | **Decided (A2.4): keep copy-and-sync, sync four toolchain files** |
 | 5 | Standardise the toolchain | 0 | S for pnpm repos, M for equilluxLLC | None | **pnpm and exact pins everywhere; release-age delay for pnpm repos** |
 
 ### Option 1: take `drizzle-kit` out of `Edge/` installs
@@ -146,8 +146,7 @@ packages are dev-tooling only: `miniflare`, and `undici`, `ws` and `sharp` when 
 dev-tooling: `hono`, `better-auth`, `@better-auth/*`, `auth`, `jose`, `drizzle-orm`, `zod`, and any package listed
 under `dependencies`.
 
-**Auto-dismiss rule (owner decision A2.3).** See "Owner decisions". The recommendation is not to create a dismissal
-rule.
+**Auto-dismiss rule (owner decision A2.3).** Decided: no rule now. See "Owner decisions".
 
 ### Option 4: single source for `Edge/`
 
@@ -164,11 +163,9 @@ lockfile, workspace file, vitest config) and diverge in application code. Of the
 - **(a) Keep copy-and-sync.** What is actually shared today is the toolchain files, and those are already identical.
   The gap is that nothing keeps them identical: `Edge/` is not in `managed:`.
 
-**Choice.** (a), narrowed. The template's B2 sync PR carries `Edge/package.json`, `Edge/pnpm-lock.yaml`,
-`Edge/pnpm-workspace.yaml` and `Edge/vitest.config.ts` to the apps, and `check-conformance.sh` fails an app whose
-copies differ from its `template_ref` unless the app records why. Application code stays app-owned. The mechanism
-belongs to B2; this ADR fixes only the scope. This requires that an app does not add its own `Edge/` dependencies. If
-one needs to, it leaves the list for that file and the conformance check says so.
+**Choice.** (a), narrowed to what is actually shared. The shared part is exactly four files (`Edge/package.json`,
+`Edge/pnpm-lock.yaml`, `Edge/pnpm-workspace.yaml`, `Edge/vitest.config.ts`); application code, `wrangler.toml` and
+migrations are app-owned. The exact rules are in decision A2.4 below. The mechanism belongs to B2.
 
 ### Option 5: standardise the toolchain
 
@@ -201,37 +198,71 @@ No pnpm workspace sets `minimumReleaseAge` and no `dependabot.yml` sets `cooldow
 
 ## Owner decisions
 
-Each is **Proposed** with the author's recommendation. None is decided by this ADR.
+The owner decided these three on 2026-12-06. Options 1, 2 and 5 are not decided here.
 
-### A2.3: may dev-scope-only alerts be auto-dismissed, and which packages?
+### A2.3: may dev-scope-only alerts be auto-dismissed, and which packages? **Decided: no rule now.**
 
-- **Recommendation:** No auto-dismiss rule. Classify (above) and report. Evidence: every alert was fixed by a normal
-  bump, a dismissal rule does not stop version-update PRs, and the scope label alone would have mislabelled `esbuild`.
-- **If the owner wants a rule anyway, the narrowest one the data supports:** ecosystem `npm`; scope `development`;
-  package in `undici`, `ws`, `sharp`; severity `low` or `medium`; reason "tolerable risk" with a comment naming this
-  ADR. Never `hono`, `better-auth*`, `auth`, `jose`, `drizzle-orm`, `zod`, `esbuild` or any `high` or `critical`
-  alert. It would have covered 29 of today's 93 rows and hidden none of the 30 runtime rows.
-- **Decision needed:** yes or no, and if yes, which packages and which severities.
+**Decision.** No auto-dismiss rule now. Classify `miniflare`, `undici`/`ws`/`sharp` (via `wrangler` or
+`@cloudflare/vitest-plugin`), `esbuild` and `drizzle-kit` as dev-tooling in the weekly report. The report lists any
+dev-tooling alert still open after 7 days. Revisit a dismissal rule only if (a) alert-triage cost is shown to exceed
+fix cost and (b) the repositories are on a plan that supports custom rules. The narrowest permitted rule would be
+`npm`, scope `development`, those three packages (`undici`, `ws`, `sharp`), severity `low` only, with a dated expiry
+and a comment citing this ADR. Never `hono`, auth packages, `zod`, `esbuild`, or any `medium`, `high` or `critical`
+alert.
 
-### A2.4: keep the `Edge/` copy-and-sync model, or move to a package or shared repository?
+**Evidence.**
 
-- **Recommendation:** keep copy-and-sync, and add the four toolchain files to what B2 syncs.
-- **Evidence:** `Edge/` is not in `managed:`, so the choice is not between a mechanism and a package, it is whether
-  to add a mechanism. caregiverApp differs from the template in 21 `Edge/` paths including core files; secret-agent-man
-  in 1.
-- **Decision needed:** copy-and-sync (and the four files), versioned package, or shared repository.
+- All 93 alert rows were re-pulled for the A2.3 review and match this ADR's counts.
+- Time from alert creation to fix, over all 93 rows (computed from `created_at` and `fixed_at`): the median is 0.1
+  to 0.8 days for `undici`, `ws`, `zod`, `esbuild` and `hono`, and 5.1 days for `sharp`. The longest are 42 to 51
+  days: `undici` 42.4, `zod` 42.4, `esbuild` 48.4, `sharp` 50.6. Dismissal would have saved little where fixes are
+  fast, and the slow ones are the template's seven-week gap.
+- `esbuild` is tagged `runtime` by Dependabot but is reached only through `drizzle-kit`.
+- Some `undici` advisories are TLS and redirect flaws (for example TLS certificate validation bypass, cache
+  poisoning through cross-origin redirects), which can matter for `wrangler`'s own network calls. "Dev-only" does not
+  mean "harmless".
+- Only 3 of today's 93 rows are `undici` alerts of `low` severity in `development` scope, so even the narrowest
+  permitted rule would hide very little.
+- GitHub's custom auto-triage rules appear to need a paid plan on private repositories. This was not confirmed per
+  repository, and the owner has decided to stay on GitHub Free for the private repositories.
 
-### C4: do auth packages auto-merge on patch, minor or never?
+### A2.4: keep the `Edge/` copy-and-sync model, or move to a package or shared repository? **Decided: keep copy-and-sync.**
 
-- **Recommendation:** patch updates of `better-auth`, `@better-auth/*`, `auth` and `jose` auto-merge only once
-  required checks (C2) are on and the Better Auth contract test
-  (`Edge/test/contract/better-auth.contract.test.ts`) runs in them; minor and major updates need a human approval.
-  Everything else (`hono`, `wrangler` and the rest) follows the default: patch and minor auto-merge, major human.
-- **Evidence:** these packages are direct runtime dependencies (`Edge/package.json` `dependencies`), and the
-  `better-auth` group is one of the update groups behind the epic's 31 Dependabot PRs. The contract test and the
-  floor test (`Edge/test/dependencyFloors.test.ts`) are the automated guards on their behaviour. Whether a minor
-  release of `better-auth` has ever changed sign-in behaviour was not checked.
-- **Decision needed:** patch, minor or never, for auth packages.
+**Decision.** Keep copy-and-sync. B2 syncs `Edge/package.json`, `Edge/pnpm-lock.yaml`, `Edge/pnpm-workspace.yaml` and
+`Edge/vitest.config.ts`. Application code, `wrangler.toml` and migrations stay app-owned. `check-conformance.sh`
+reports an app whose synced files differ from its `template_ref`. An app that adds its own `Edge/` dependency records
+that in `.equilux.yml` and leaves the sync list for that file. Revisit a package only if two or more apps need to share
+Worker code.
+
+**Evidence.** The shared part is exactly those four files, and app code is app-owned: `Edge/` is not in `managed:`,
+so the choice was never between a mechanism and a package, it was whether to add a mechanism. Measured on the `main`
+trees (ios-app-template `dab38cf`, caregiverApp `a2f7345`, secret-agent-man `0855b7f`), secret-agent-man differs from
+the template in 1 path (`wrangler.toml`) and caregiverApp in 21 (19 feature files: routes, migrations, schema, app
+wiring and tests; plus the per-app `wrangler.toml` and `README.md`). The four toolchain files are byte-identical in
+all three at those commits. The A2.4 review measured 23 paths for caregiverApp, a one-line `package.json` lag and a
+104-line lockfile lag; those did not reproduce at these commits. If they hold on a newer or different ref, the
+conclusion does not change: any lag is staleness, not a fork, and a sync PR removes it.
+
+**Open risk.** A synced lockfile overwrites an app-added `Edge/` dependency. Until B2 and `check-conformance.sh` handle
+the exemption, an app that adds a dependency and does not record it in `.equilux.yml` loses it on the next sync PR.
+
+### C4: do auth packages auto-merge on patch, minor or never? **Decided: patch only, conditional.**
+
+**Decision.** Patch updates of `better-auth`, `@better-auth/*`, `auth` and `jose` auto-merge once required status
+checks exist. Minor and major updates need a human. Everything else (`hono`, `wrangler` and the rest) follows the
+default of the epic's C4: patch and minor auto-merge, major human.
+
+**This is conditional and cannot take effect on GitHub Free.** The owner decided to stay on GitHub Free for the
+private repositories. There, required status checks, rulesets and auto-merge cannot be enforced (see
+`docs/plans/required-status-checks.md` in playbook draft PR #40). Until a repository is on a plan that supports them,
+patch updates of auth packages do **not** auto-merge: a human merges them. Do not read this decision as a promise
+that auto-merge is coming.
+
+**Evidence.** These packages are direct runtime dependencies (`Edge/package.json` `dependencies`), and the
+`better-auth` group is one of the update groups behind the epic's 31 Dependabot PRs. The Better Auth contract test
+(`Edge/test/contract/better-auth.contract.test.ts`) and the floor test (`Edge/test/dependencyFloors.test.ts`) are the
+automated guards on their behaviour. Whether a minor release of `better-auth` has ever changed sign-in behaviour was
+not checked.
 
 ## Consequences
 
@@ -240,13 +271,18 @@ Each is **Proposed** with the author's recommendation. None is decided by this A
   `wrangler`, and nothing in this ADR removes `wrangler`.
 - **The real lever for `undici`, `ws` and `sharp` is how fast a `wrangler` bump reaches every repository, not
   whether the dependency exists.** That is B1, B2, C1 to C4 and D2, not this ADR.
-- Removal tasks (A3) become child issues only after the owner approves this ADR: option 1 in the template, option 5 in
-  nursing-calendar and equilluxLLC, option 4 as part of B2.
+- Removal tasks (A3) become child issues only after the owner approves options 1, 2 and 5: option 1 in the template,
+  option 5 in nursing-calendar and equilluxLLC. Option 4 (decision A2.4) is carried out as part of B2.
+- On GitHub Free, none of C4's auto-merge can be enforced, so routine updates stay human-merged, and the
+  advisory-to-deploy targets in the epic must be met with fewer, cheaper PRs, not with auto-merge.
 
 ## Not verified
 
 - The auto-triage rule's exact conditions and actions in GitHub's UI (severity, scope, package, "dismiss" versus
-  "snooze") were not checked against GitHub's documentation or a live repository.
+  "snooze"), and which plan each private repository is on, were not checked against GitHub's documentation or a live
+  repository.
+- The caregiverApp figures (21 differing paths, identical toolchain files) come from the `main` trees at the commits
+  named above. The A2.4 review's 23 paths and lockfile lag were not reproduced.
 - Whether Dependabot's `cooldown` skips security updates, and whether npm has a release-age setting, were not checked.
 - That pnpm 12.x installs nursing-calendar's lockfile unchanged, and that equilluxLLC's scripts and CI survive a move
   to pnpm, were not tried.
@@ -258,6 +294,7 @@ Each is **Proposed** with the author's recommendation. None is decided by this A
 ## Revisit when
 
 - the plugin or `wrangler` stops depending on `miniflare` (options 2 and 5 change); or
-- caregiverApp's `Edge/` code is meant to converge back to the template's (option 4 (b) becomes viable); or
-- a dev-scope alert stays open for more than seven days with no patch available (option 3 rule); or
-- the owner answers A2.3, A2.4 or C4, at which point the Status moves to Accepted.
+- two or more apps need to share Worker code (option 4 package becomes viable); or
+- a dev-scope alert stays open for more than seven days, the plan supports custom rules, and triage cost exceeds fix cost (option 3 rule); or
+- the owner states a view on options 1, 2 and 5, at which point their status moves to Accepted or Rejected; or
+- a repository moves off GitHub Free, so required checks and auto-merge (C4) can take effect.
