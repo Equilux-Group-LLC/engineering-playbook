@@ -48,6 +48,7 @@ DEFAULT_REPOS = [
     "Equilux-Group-LLC/equilluxLLC",
     "caobhin/nursing-calendar",
 ]
+ALERT_STATES = "open,fixed,dismissed,auto_dismissed"  # "state=all" is not valid: the API returns [] for it
 LOCKFILES = ("pnpm-lock.yaml", "package-lock.json")
 DEP_SECTIONS = ("dependencies", "devDependencies", "optionalDependencies")
 
@@ -262,9 +263,9 @@ def ci_minutes(gh, repo, pr):
 
 
 def collect_repo(gh, repo):
-    result = {"repo": repo, "errors": [], "alerts": [], "prs": []}
+    result = {"repo": repo, "errors": [], "warnings": [], "alerts": [], "prs": []}
     try:
-        alerts = parse_json_stream(gh(["api", "--paginate", f"repos/{repo}/dependabot/alerts?state=all&per_page=100"]))
+        alerts = parse_json_stream(gh(["api", "--paginate", f"repos/{repo}/dependabot/alerts?state={ALERT_STATES}&per_page=100"]))
     except GhError as e:
         result["errors"].append(f"alerts: {e}")
         alerts = []
@@ -276,6 +277,10 @@ def collect_repo(gh, repo):
         result["errors"].append(f"pull requests: {e}")
         prs = []
     result["accessible"] = not (alerts == [] and prs == [] and len(result["errors"]) == 2)
+    if prs and not alerts and not result["errors"]:
+        result["warnings"].append(
+            f"0 alerts returned although {len(prs)} Dependabot PRs exist: the alert list may be incomplete "
+            "(token scope, alerts disabled, or an API filter problem). Verify before trusting the alert counts.")
     classify_prs(prs)
     for pr in prs:
         pr["ci_minutes"] = ci_minutes(gh, repo, pr) if result["accessible"] else None
@@ -353,12 +358,17 @@ def render_markdown(report):
         tot["alerts"] += s["alerts_total"]
         tot["prs"] += s["prs_total"]
         tot["min"] += s["ci_minutes_total"]
+    for r in report["repos"]:
+        for w in r.get("warnings", []):
+            out += ["", f"> **WARNING ({r['repo']}):** {w}"]
     out += ["", f"**Totals:** {int(tot['alerts'])} alerts, {int(tot['prs'])} Dependabot PRs, "
             f"{round(tot['min'], 1)} CI minutes on those PRs.", ""]
     for r in report["repos"]:
         out += [f"## {r['repo']}", ""]
         for e in r["errors"]:
             out.append(f"- Could not read {e}")
+        for w in r.get("warnings", []):
+            out.append(f"- **WARNING:** {w}")
         if not r.get("accessible", True):
             out += ["- Repo inaccessible or no permission; nothing collected, nothing worked around.", ""]
             continue

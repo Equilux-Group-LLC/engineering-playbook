@@ -3,6 +3,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -107,8 +108,14 @@ def fake_gh(args):
     if "fake-org/denied" in joined:
         raise churn.GhError("HTTP 403: Resource not accessible")
     if "dependabot/alerts" in joined:
+        # The real API accepts only these state values and silently returns [] for anything else (e.g. "all").
+        match = re.search(r"state=([^&\s]+)", joined)
+        states = set(match.group(1).split(",")) if match else {"open", "fixed", "dismissed", "auto_dismissed"}
+        if not states <= {"open", "fixed", "dismissed", "auto_dismissed"}:
+            return "[]"
+        hits = [a for a in ALERTS if a["state"] in states]
         # Two pages back to back, as `gh api --paginate` prints them.
-        return json.dumps(ALERTS[:2]) + json.dumps(ALERTS[2:])
+        return json.dumps(hits[:2]) + json.dumps(hits[2:])
     if args[:2] == ["pr", "list"]:
         return json.dumps(PRS)
     if "/jobs" in joined:
@@ -176,6 +183,21 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(s["prs_by_outcome"], {"closed": 1, "merged": 1, "open": 1, "superseded": 1})
         self.assertEqual(s["ci_minutes_total"], 32)  # 4 PRs x 2 runs x 4 minutes
         self.assertEqual(s["ci_minutes_alert_linked"], 24)  # PRs 10, 11, 12
+
+    def test_alerts_requested_with_valid_states_across_all_states(self):
+        self.assertEqual({a["state"] for a in self.r["alerts"]}, {"open", "fixed", "dismissed"})
+
+    def test_empty_alert_list_with_prs_is_warned_not_silent(self):
+        def empty_alerts_gh(args):
+            return "[]" if "dependabot/alerts" in " ".join(args) else fake_gh(args)
+        r = churn.collect_repo(empty_alerts_gh, "fake-org/fake-repo")
+        self.assertEqual(r["alerts"], [])
+        self.assertTrue(any("0 alerts" in w for w in r["warnings"]), r["warnings"])
+        report = {"generated": "now", "repos": [r]}
+        self.assertIn("WARNING", churn.render_markdown(report))
+
+    def test_no_warning_when_alerts_found(self):
+        self.assertEqual(self.r["warnings"], [])
 
     def test_inaccessible_repo_is_reported_not_worked_around(self):
         r = churn.collect_repo(fake_gh, "fake-org/denied")
