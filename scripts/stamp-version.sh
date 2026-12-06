@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stamp the playbook's version line in both copies (canonical and skill) so they stay identical.
-# The release workflow runs this from the tag before building the skill zip; the committed copies say "unreleased".
+# No longer run by the release workflow (it only stamped the skill zip, which is gone); the committed copies say "unreleased".
 # Usage: stamp-version.sh <X.Y.Z> [YYYY-MM-DD]   (date defaults to today, UTC)
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
