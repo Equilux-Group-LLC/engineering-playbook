@@ -16,3 +16,10 @@ branch (`main`). Let that automation close issues; never close an issue by hand 
 
 The `PR Issue Link` check (`scripts/issue-link.sh`) enforces the pull request rule; only pull requests authored
 by `dependabot[bot]` are exempt. Other repositories can call `.github/workflows/issue-link.yml@v1`.
+
+## Free tier only
+
+For the time being, all code work and the platforms it depends on must work on the free account tier. Do not
+design, propose as the default, or apply anything that needs a paid GitHub plan (private-repo rulesets, branch
+protection, native auto-merge on private repos, merge queue), a paid Cloudflare plan, or any other paid
+subscription. If a task cannot be done on the free tier, say so and offer the free-tier alternative.
