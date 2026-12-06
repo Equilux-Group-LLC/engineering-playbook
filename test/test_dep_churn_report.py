@@ -95,8 +95,8 @@ PRS = [
      "headRefName": "dependabot/npm_and_yarn/Edge/fake-5ce0f554b0", "createdAt": "2026-01-04T00:00:00Z"},
 ]
 
-RUNS = {"workflow_runs": [{"run_started_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:03:00Z"},
-                          {"run_started_at": "2026-01-01T01:00:00Z", "updated_at": "2026-01-01T01:01:30Z"}]}
+RUNS = {"workflow_runs": [{"id": 901}, {"id": 902}]}
+TIMING = {"billable": {"UBUNTU": {"total_ms": 180000}, "MACOS": {"total_ms": 90000}}}  # 4.5 min per run
 
 
 def fake_gh(args):
@@ -109,6 +109,8 @@ def fake_gh(args):
         return json.dumps(ALERTS[:2]) + json.dumps(ALERTS[2:])
     if args[:2] == ["pr", "list"]:
         return json.dumps(PRS)
+    if joined.endswith("/timing"):
+        return json.dumps(TIMING)
     if "actions/runs" in joined:
         return json.dumps(RUNS)
     if joined.endswith("contents/Edge/pnpm-lock.yaml"):
@@ -170,8 +172,8 @@ class CollectTests(unittest.TestCase):
         s = self.r["summary"]
         self.assertEqual(s["alerts_by_state"], {"dismissed": 1, "fixed": 1, "open": 2})
         self.assertEqual(s["prs_by_outcome"], {"closed": 1, "merged": 1, "open": 1, "superseded": 1})
-        self.assertEqual(s["ci_minutes_total"], 18.0)  # 4 PRs x 4.5 minutes
-        self.assertEqual(s["ci_minutes_alert_linked"], 13.5)  # PRs 10, 11, 12
+        self.assertEqual(s["ci_minutes_total"], 36.0)  # 4 PRs x 2 runs x 4.5 minutes
+        self.assertEqual(s["ci_minutes_alert_linked"], 27.0)  # PRs 10, 11, 12
 
     def test_inaccessible_repo_is_reported_not_worked_around(self):
         r = churn.collect_repo(fake_gh, "fake-org/denied")
@@ -182,7 +184,7 @@ class CollectTests(unittest.TestCase):
     def test_markdown_has_headline_and_inaccessible_row(self):
         report = {"generated": "now", "repos": [self.r, churn.collect_repo(fake_gh, "fake-org/denied")]}
         md = churn.render_markdown(report)
-        self.assertIn("| fake-org/fake-repo | 4 | 2 / 1 / 1 | 4 | 1 / 1 / 1 / 1 | 18.0 |", md)
+        self.assertIn("| fake-org/fake-repo | 4 | 2 / 1 / 1 | 4 | 1 / 1 / 1 / 1 | 36.0 |", md)
         self.assertIn("| fake-org/denied | inaccessible |", md)
         self.assertIn("| fake-kit | 1 | #10, #11 |", md)
 
