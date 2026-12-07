@@ -20,12 +20,13 @@ The two `.github` repositories ([org](https://github.com/Equilux-Group-LLC/.gith
 | [`playbook/dependency-remediation.md`](playbook/dependency-remediation.md) | **Draft runbook** for Dependabot alerts: overrides, floor tests, grouping, Swift lock, merge order, stale-CI triage |
 | [`profiles/`](profiles) | Platform profiles (`web`, `ios`): the tools, time budgets, coverage floors, rubric additions and seed defects that implement the playbook on each platform |
 | [`docs/decisions/`](docs/decisions) | Decision records for this repository (for example what moves a profile from Draft to Active) |
+| [`docs/downstream-repos.yml`](docs/downstream-repos.yml) | The apps that receive template updates; the template's sync workflow reads it at run time (checked by `scripts/check-downstream-repos.sh`) |
 | [`.github/workflows/`](.github/workflows) | Reusable workflows: `secret-scan`, `verify`, `tests-changed`, `issue-link`, `ai-review`, `conformance` (plus this repo's own `self-test`, `pr-issue-link` and `release`) |
 | [`dotgithub/`](dotgithub) | Source of both `.github` repositories: default PR template, README, and the "Equilux PR Checks" / "Equilux PR Review" / "Equilux PR Tests Changed" / "Equilux PR Issue Link" workflow templates |
 | [`templates/`](templates) | Starter files the bootstrap script copies into a project, and the `verify` skill platform templates copy (`templates/claude/skills/verify/`) |
 | [`skills/testing-harness/`](skills/testing-harness) | Claude skill (Claude Code on your Mac and your claude.ai account) |
 | [`claude/`](claude) | Global Claude Code blocks (testing, issue auto-close), the read-only `test-auditor` subagent, and Cursor user rule |
-| [`scripts/`](scripts) | `install-local.sh` (Mac), `bootstrap-repo.sh` (per project), `sync-dotgithub.sh`, `guard-test-weakening.sh` (Claude Code hook), `check-conformance.sh`, CI helpers |
+| [`scripts/`](scripts) | `install-local.sh` (Mac), `bootstrap-repo.sh` (per project), `sync-dotgithub.sh`, `guard-test-weakening.sh` (Claude Code hook), `check-conformance.sh`, `check-downstream-repos.sh`, CI helpers |
 | [`AGENTS.md`](AGENTS.md) | Rules for agents working in this repository, including issue auto-close keywords |
 | [`test/`](test) | Self-tests for every script (`bash test/run.sh`) |
 

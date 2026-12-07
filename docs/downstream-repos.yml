@@ -1,0 +1,33 @@
+# Downstream apps that receive template updates.
+#
+# What reads this: the sync workflow in the template repository named by `template` below
+# (Equilux-Group-LLC/ios-app-template). On each run it reads this file from the playbook's main
+# branch and opens one DRAFT pull request per listed app with the template's changes. The owner
+# reviews and merges those; nothing here merges anything. The template keeps no copy of this list.
+#
+# Shape (checked by scripts/check-downstream-repos.sh, run by test/run.sh):
+#   template: owner/name        the template the apps were created from
+#   repos:                      one entry per app
+#     - repo: owner/name
+#       default_branch: name    the branch the sync PR targets
+#
+# To add a new app:
+#   1. Create it from the template, or adopt the template into it, so it has an `.equilux.yml`
+#      naming `template: Equilux-Group-LLC/ios-app-template` (playbook Part 11).
+#   2. Owner: install the sync GitHub App on the new repository (the workflow cannot open PRs there
+#      until that is done).
+#   3. Owner: set Dependabot to security-only updates, as the template's docs/ci.md describes.
+#   4. Add an entry below with the repository's real default branch (`gh repo view --json defaultBranchRef`)
+#      and open a PR to the playbook.
+#
+# Removing an entry stops syncing that app from the next run. Open sync PRs stay open until closed
+# by hand, and the app keeps whatever it already received.
+#
+# Repositories that are not template-derived (no `.equilux.yml` naming the template) do not belong
+# here, for example Equilux-Group-LLC/equilluxLLC (website) and caobhin/nursing-calendar.
+template: Equilux-Group-LLC/ios-app-template
+repos:
+  - repo: Equilux-Group-LLC/caregiverApp
+    default_branch: main
+  - repo: Equilux-Group-LLC/secret-agent-man
+    default_branch: main
