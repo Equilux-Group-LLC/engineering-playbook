@@ -613,6 +613,28 @@ before="$(git --git-dir="$work/org.git" rev-parse main)"
 out="$(run_sync 2>&1)"
 [[ "$(git --git-dir="$work/org.git" rev-parse main)" == "$before" && "$out" == *"already up to date"* ]] && ok "sync-dotgithub: second sync is a no-op" || bad "sync-dotgithub: second sync is a no-op" "$out"
 
+# ---- check-downstream-repos.sh (issue #28 B2: the list the template's sync workflow reads) ----
+dr() { bash "$root/scripts/check-downstream-repos.sh" "$@"; }
+expect_status "downstream-repos: the real docs/downstream-repos.yml is valid" 0 dr "$root/docs/downstream-repos.yml"
+drgood=$'template: Equilux-Group-LLC/ios-app-template\nrepos:\n  - repo: Org/app-one\n    default_branch: main\n  - repo: Org/app-two\n    default_branch: develop\n'
+printf '%s' "$drgood" > "$work/dr-good.yml"
+expect_status "downstream-repos: a well-formed fixture passes" 0 dr "$work/dr-good.yml"
+drbad() { # drbad <name> <file content>
+  printf '%s' "$2" > "$work/dr-bad.yml"; expect_status "downstream-repos: rejects $1" 1 dr "$work/dr-bad.yml"; }
+drbad "a missing template" $'repos:\n  - repo: Org/a\n    default_branch: main\n'
+drbad "a template that is not owner/name" $'template: ios-app-template\nrepos:\n  - repo: Org/a\n    default_branch: main\n'
+drbad "a missing repos key" $'template: Org/tpl\n'
+drbad "an empty repos list" $'template: Org/tpl\nrepos:\n'
+drbad "a repo that is not owner/name" $'template: Org/tpl\nrepos:\n  - repo: justaname\n    default_branch: main\n'
+drbad "an entry without default_branch" $'template: Org/tpl\nrepos:\n  - repo: Org/a\n'
+drbad "a default_branch with no repo" $'template: Org/tpl\nrepos:\n  - default_branch: main\n'
+drbad "an unknown key" $'template: Org/tpl\nrepos:\n  - repo: Org/a\n    default_branch: main\n    extra: 1\n'
+drbad "a duplicate repo" $'template: Org/tpl\nrepos:\n  - repo: Org/a\n    default_branch: main\n  - repo: Org/a\n    default_branch: main\n'
+drbad "the template listed as a downstream repo" $'template: Org/tpl\nrepos:\n  - repo: Org/tpl\n    default_branch: main\n'
+drbad "a tab character" $'template: Org/tpl\nrepos:\n\t- repo: Org/a\n    default_branch: main\n'
+drbad "a branch with whitespace" $'template: Org/tpl\nrepos:\n  - repo: Org/a\n    default_branch: my branch\n'
+expect_status "downstream-repos: a missing file fails" 1 dr "$work/no-such-file.yml"
+
 # ---- python ----
 if python3 -m unittest discover -s "$root/test" -p 'test_*.py' -q 2>"$work/py.log"; then ok "python unit tests"; else bad "python unit tests" "$(tail -20 "$work/py.log")"; fi
 
