@@ -184,6 +184,67 @@ out="$(bash "$ftk/scripts/check-conformance.sh" "$good" 2>&1)"; got=$?
 printf '%s\n' '{"scripts":{"verify":"true","verify:fast":"true","verify:release":"true"}}' > "$good/package.json"
 expect_status "conformance: release-gate profile with verify:release passes" 0 bash "$ftk/scripts/check-conformance.sh" "$good"
 
+# ---- check-conformance.sh: synced template files (ADR-0003 A2.4) ----
+# A fake template (fake data, local git, no network) and an app created from it. Drift is REPORTED, never a failure.
+tpl="$work/fake-template"; new_repo "$tpl"; mkdir -p "$tpl/Edge" "$tpl/scripts"
+printf '{"name":"fake-edge","version":"0.0.0"}\n' > "$tpl/Edge/package.json"
+printf 'lock: fake\n' > "$tpl/Edge/pnpm-lock.yaml"
+printf 'packages: []\n' > "$tpl/Edge/pnpm-workspace.yaml"
+printf '// fake vitest config\n' > "$tpl/Edge/vitest.config.ts"
+printf 'name = "template-worker"\n' > "$tpl/Edge/wrangler.toml"
+printf '#!/bin/sh\necho fake verify\n' > "$tpl/scripts/verify"
+printf '# Rules\n\n<!-- BEGIN equilux-testing-harness -->\nfake block\n<!-- END equilux-testing-harness -->\n' > "$tpl/AGENTS.md"
+printf 'profile: web\nmanaged:\n  - scripts/verify*\n  - Edge/package.json   # toolchain\n  - Edge/pnpm-lock.yaml\n  - Edge/pnpm-workspace.yaml\n  - Edge/vitest.config.ts\n  - AGENTS.md#equilux-testing-harness\n' > "$tpl/.equilux.yml"
+git -C "$tpl" add -A; git -C "$tpl" commit -qm template; tref="$(git -C "$tpl" rev-parse HEAD)"
+mkapp() { # mkapp <dir>: an app that starts byte-identical to the template's managed files
+  rm -rf "$1"; cp -R "$good" "$1"; rm -rf "$1/.git"; git init -q "$1"
+  mkdir -p "$1/Edge" "$1/scripts"; cp "$tpl"/Edge/* "$1/Edge/"; cp "$tpl/scripts/verify" "$1/scripts/verify"
+  printf 'playbook: v1.1.0\nprofile: web\ntemplate: Example-Org/web-template\ntemplate_ref: %s\n' "$tref" > "$1/.equilux.yml"
+}
+cgt() { env TEMPLATE_DIR="$tpl" bash "$root/scripts/check-conformance.sh" "$1"; }
+app="$work/conf-sync"; mkapp "$app"
+out="$(cgt "$app" 2>&1)"; got=$?
+[[ "$got" == 0 && "$out" == *"ok   template: managed files match template_ref"* && "$out" != *"WARN"* ]] \
+  && ok "conformance: synced files identical to template_ref pass quietly" || bad "conformance: synced files identical to template_ref pass quietly" "exit $got: $out"
+expect_status "conformance: no template checkout is not a failure" 0 cg "$app"
+out="$(cg "$app" 2>&1)"
+[[ "$out" == *"skip template:"* && "$out" == *"TEMPLATE_DIR"* ]] && ok "conformance: no template checkout says the drift check was skipped" || bad "conformance: no template checkout says the drift check was skipped" "$out"
+out="$(env TEMPLATE_DIR="$work/not-a-repo" bash "$root/scripts/check-conformance.sh" "$app" 2>&1)"; got=$?
+[[ "$got" == 0 && "$out" == *"skip template:"* ]] && ok "conformance: unreadable template checkout is a skip, not a failure" || bad "conformance: unreadable template checkout is a skip, not a failure" "exit $got: $out"
+printf '{"name":"fake-edge","dependencies":{"fake-lib":"1.0.0"}}\n' > "$app/Edge/package.json"
+out="$(cgt "$app" 2>&1)"; got=$?
+[[ "$got" == 0 && "$out" == *"WARN template: Edge/package.json differs from the template at template_ref"* ]] \
+  && ok "conformance: a drifted Edge/ file is reported and does not fail" || bad "conformance: a drifted Edge/ file is reported and does not fail" "exit $got: $out"
+[[ "$out" == *"app_owned"* ]] && ok "conformance: the report names the opt-out key" || bad "conformance: the report names the opt-out key" "$out"
+[[ "$out" != *"WARN template: Edge/pnpm-lock.yaml"* ]] && ok "conformance: files that match are not reported" || bad "conformance: files that match are not reported" "$out"
+out="$(env GITHUB_ACTIONS=true TEMPLATE_DIR="$tpl" bash "$root/scripts/check-conformance.sh" "$app" 2>&1)"
+[[ "$out" == *"::warning title=Template drift::Edge/package.json"* ]] && ok "conformance: drift becomes a GitHub warning annotation in CI" || bad "conformance: drift becomes a GitHub warning annotation in CI" "$out"
+rm "$app/Edge/pnpm-lock.yaml"; printf 'echo changed\n' >> "$app/scripts/verify"
+out="$(cgt "$app" 2>&1)"; got=$?
+[[ "$got" == 0 && "$out" == *"WARN template: Edge/pnpm-lock.yaml is missing"* && "$out" == *"WARN template: scripts/verify differs"* ]] \
+  && ok "conformance: missing and non-Edge managed files are reported too, still without failing" || bad "conformance: missing and non-Edge managed files are reported too, still without failing" "exit $got: $out"
+cp "$tpl/Edge/pnpm-lock.yaml" "$app/Edge/"; cp "$tpl/scripts/verify" "$app/scripts/verify"
+printf 'app_owned:\n  - Edge/package.json   # adds fake-lib\n' >> "$app/.equilux.yml"
+out="$(cgt "$app" 2>&1)"; got=$?
+[[ "$got" == 0 && "$out" != *"WARN"* && "$out" == *"ok   template: Edge/package.json is app-owned"* ]] \
+  && ok "conformance: an app_owned file stops being reported" || bad "conformance: an app_owned file stops being reported" "exit $got: $out"
+printf 'x\n' >> "$app/Edge/vitest.config.ts"
+out="$(cgt "$app" 2>&1)"
+[[ "$out" == *"WARN template: Edge/vitest.config.ts differs"* && "$out" != *"WARN template: Edge/package.json"* ]] \
+  && ok "conformance: app_owned opts out one file only" || bad "conformance: app_owned opts out one file only" "$out"
+cp "$tpl/Edge/vitest.config.ts" "$app/Edge/"
+printf 'app code\n' > "$app/Edge/app.ts"; printf 'name = "my-worker"\n' > "$app/Edge/wrangler.toml"
+out="$(cgt "$app" 2>&1)"
+[[ "$out" != *"WARN"* ]] && ok "conformance: app-owned files outside the managed list are never compared" || bad "conformance: app-owned files outside the managed list are never compared" "$out"
+sed -i.bak 's/template_ref: .*/template_ref: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/' "$app/.equilux.yml"
+out="$(cgt "$app" 2>&1)"; got=$?
+[[ "$got" == 0 && "$out" == *"skip template:"* ]] && ok "conformance: template_ref missing from the checkout skips the drift check" || bad "conformance: template_ref missing from the checkout skips the drift check" "exit $got: $out"
+# A repo with no template (equilux, nursing-calendar) and no Edge/ sees no new output and no new behavior.
+nt="$work/conf-notemplate"; rm -rf "$nt"; cp -R "$good" "$nt"; rm -rf "$nt/.git"
+printf 'playbook: v1.1.0\nprofile: web\n' > "$nt/.equilux.yml"
+out="$(cgt "$nt" 2>&1)"; got=$?
+[[ "$got" == 0 && "$out" != *"template:"* ]] && ok "conformance: a repo with no template is unchanged" || bad "conformance: a repo with no template is unchanged" "exit $got: $out"
+
 # ---- managed-block.sh ----
 # shellcheck source=../scripts/lib/managed-block.sh
 source "$root/scripts/lib/managed-block.sh"

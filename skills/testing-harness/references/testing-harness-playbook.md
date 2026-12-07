@@ -576,6 +576,22 @@ An agent working in a repository reads `.equilux.yml` first: the profile it name
 and floors; without the file, the repository uses this playbook's defaults. To update an app repo, diff the
 template from `template_ref` to its latest release and apply that diff by pull request.
 
+**Synced files and `app_owned:`.** `check-conformance.sh` compares each file in the template's `managed:` list, as it
+is at the app's `template_ref`, with the app's copy. A file the app changed or deleted is **reported** (a `WARN
+template:` line, and a warning annotation in CI), never a failure, because a sync pull request rewrites those files
+and must not be blocked by the difference it exists to fix. An app that deliberately owns one of them (for example
+`Edge/package.json` after adding its own Worker dependency) lists it under `app_owned:` in `.equilux.yml`; it is then
+not reported, and the template's `scripts/sync-template` must leave it alone:
+
+```yaml
+app_owned:
+  - Edge/package.json    # adds our own dependency; the other Edge/ toolchain files stay synced
+```
+
+The check needs a clone of the template: the shared `conformance.yml` fetches it when the caller passes the optional
+secret `template-token` (the template is private; a token with read access to its contents). Without the secret, or
+without `template` in `.equilux.yml`, the report is skipped with a note and nothing else changes.
+
 ### Shared reusable workflows
 
 | Workflow | Gate 3 check | Key inputs |
