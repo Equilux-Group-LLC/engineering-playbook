@@ -231,8 +231,9 @@ alert.
 **Decision.** Keep copy-and-sync. B2 syncs `Edge/package.json`, `Edge/pnpm-lock.yaml`, `Edge/pnpm-workspace.yaml` and
 `Edge/vitest.config.ts`. Application code, `wrangler.toml` and migrations stay app-owned. `check-conformance.sh`
 reports an app whose synced files differ from its `template_ref`. An app that adds its own `Edge/` dependency records
-that in `.equilux.yml` and leaves the sync list for that file. Revisit a package only if two or more apps need to share
-Worker code.
+that file under `app_owned:` in its own `.equilux.yml`, which takes it out of that app's sync and drift report. (The
+managed list is the template's, so an app cannot edit it to opt out.) Revisit a package only if two or more apps need to
+share Worker code.
 
 **Evidence.** The shared part is exactly those four files, and app code is app-owned: `Edge/` is not in `managed:`,
 so the choice was never between a mechanism and a package, it was whether to add a mechanism. Measured on the `main`
