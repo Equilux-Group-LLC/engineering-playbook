@@ -9,6 +9,9 @@
 #   4. a workflow calls ai-review.yml@v1, and none calls it at another ref
 #   5. .equilux.yml names the playbook version and profile (and template_ref when it names a template)
 #   6. a workflow that passes verify.yml `skip-drafts: true` also triggers on ready_for_review
+#   7. REPORT (never fail) each file in the template's `managed:` list, at the app's template_ref, that the app
+#      has changed or lost (ADR-0003 A2.4). Needs a git clone of the template in $TEMPLATE_DIR; without one the
+#      check is skipped with a note. An app lists a file it deliberately owns under `app_owned:` in .equilux.yml.
 set -uo pipefail
 
 toolkit="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -107,5 +110,52 @@ for wf in "$repo"/.github/workflows/*.y*ml; do
     bad "drafts: $(basename "$wf") skips drafts and runs on ready_for_review" "add ready_for_review to its pull_request.types"
   fi
 done
+
+# 7. Synced template files. Report-only: a sync PR rewrites these files, and a difference is information for the
+# reviewer, not a reason to block every sync PR. Skipped (with a note) when the template cannot be read.
+warn() { # warn <path> <reason>: a visible, non-failing report; a GitHub annotation when run in Actions
+  printf 'WARN template: %s\n' "$1 $2"
+  [[ "${GITHUB_ACTIONS:-}" == true ]] && printf '::warning title=Template drift::%s %s\n' "$1" "$2"
+  return 0
+}
+yaml_list() { # yaml_list <file> <key>: the `- item` lines under a top-level `key:`, without comments
+  sed -n "/^$2:/,/^[^[:space:]#]/p" "$1" | sed -nE 's/^[[:space:]]+-[[:space:]]+//p' | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//; s/^["'\'']//; s/["'\'']$//'
+}
+if [[ -n "$(equilux template)" ]]; then
+  tref="$(equilux template_ref)"
+  tdir="${TEMPLATE_DIR:-}"
+  if [[ -z "$tdir" ]]; then
+    printf 'skip template: drift check not run (no template checkout: set TEMPLATE_DIR, or pass the template-token secret to conformance.yml)\n'
+  elif [[ ! "$tref" =~ ^[0-9a-f]{7,40}$ ]] || ! git -C "$tdir" cat-file -e "$tref^{commit}" 2>/dev/null; then
+    printf 'skip template: drift check not run (template_ref %s is not readable in the template checkout)\n' "${tref:-unset}"
+  else
+    managed="$(git -C "$tdir" show "$tref:.equilux.yml" 2>/dev/null | sed -n '/^managed:/,/^[^[:space:]#]/p' | sed -nE 's/^[[:space:]]+-[[:space:]]+//p' | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//')"
+    owned="$(yaml_list "$repo/.equilux.yml" app_owned)"
+    drift=0 compared=0
+    while IFS=$'\t' read -r meta path; do
+      [[ -n "$path" ]] || continue
+      match=0
+      while IFS= read -r entry; do
+        [[ -n "$entry" && "$entry" != *'#'* ]] || continue   # FILE#BLOCK entries are blocks inside app-owned files
+        case "$entry" in
+          */) [[ "${path#"$entry"}" != "$path" ]] && match=1 ;;
+          *\*) [[ "${path#"${entry%\*}"}" != "$path" ]] && match=1 ;;
+          *) [[ "$entry" == "$path" ]] && match=1 ;;
+        esac
+      done <<<"$managed"
+      [[ "$match" == 1 ]] || continue
+      if grep -qxF -- "$path" <<<"$owned"; then
+        ok "template: $path is app-owned (app_owned in .equilux.yml), not compared"; continue
+      fi
+      compared=$((compared + 1))
+      if [[ ! -f "$repo/$path" ]]; then
+        drift=$((drift + 1)); warn "$path" "is missing here but the template has it at template_ref; restore it from the template, or list it under app_owned: in .equilux.yml if this app owns it"
+      elif [[ "$(git hash-object "$repo/$path")" != "${meta##* }" ]]; then
+        drift=$((drift + 1)); warn "$path" "differs from the template at template_ref: a sync PR will overwrite the app's change; list it under app_owned: in .equilux.yml if this app owns it"
+      fi
+    done < <(git -C "$tdir" ls-tree -r "$tref")   # "<mode> <type> <blob><TAB><path>"
+    [[ "$drift" == 0 ]] && ok "template: managed files match template_ref ($compared compared)"
+  fi
+fi
 
 exit "$failed"
