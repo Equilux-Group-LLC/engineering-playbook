@@ -635,6 +635,50 @@ drbad "a tab character" $'template: Org/tpl\nrepos:\n\t- repo: Org/a\n    defaul
 drbad "a branch with whitespace" $'template: Org/tpl\nrepos:\n  - repo: Org/a\n    default_branch: my branch\n'
 expect_status "downstream-repos: a missing file fails" 1 dr "$work/no-such-file.yml"
 
+# ---- coverage-gates.sh (local verify runs CI's coverage gates) ----
+# An app repo with an origin whose main holds one source line; the branch adds lines 2-3.
+cgo="$work/cg-origin.git"; cg="$work/cg"; new_repo "$cg"
+mkdir -p "$cg/src" "$cg/.github/workflows"
+printf 'a\n' > "$cg/src/a.js"
+printf '    with:\n      coverage-report: lcov.info   # written by verify\n      changed-line-coverage: 80\n' > "$cg/.github/workflows/pr-checks.yml"
+git -C "$cg" add -A; git -C "$cg" commit -qm base; git -C "$cg" branch -qM main
+git clone -q --bare "$cg" "$cgo"; git -C "$cg" remote add origin "$cgo"; git -C "$cg" fetch -q origin
+git -C "$cg" checkout -qb feature
+printf 'a\nb\nc\n' > "$cg/src/a.js"; git -C "$cg" add -A; git -C "$cg" commit -qm feature
+cglcov() { printf 'SF:src/a.js\nDA:1,1\nDA:2,%s\nDA:3,%s\nLF:3\nLH:%s\nend_of_record\n' "$1" "$2" "$3" > "$cg/lcov.info"; }
+cgates() { (cd "$cg" && bash "$root/scripts/coverage-gates.sh" "$@"); }
+cglcov 0 0 1
+expect_status "coverage-gates: untested changed lines fail" 1 cgates
+out="$(cgates 2>&1)"; [[ "$out" == *"changed-line coverage against origin/main"* ]] \
+  && ok "coverage-gates: diffs against origin/<default>" || bad "coverage-gates: diffs against origin/<default>" "$out"
+cglcov 1 1 3
+expect_status "coverage-gates: fully covered diff passes" 0 cgates
+cglcov 1 0 2
+expect_status "coverage-gates: reads the 80% floor from pr-checks.yml (2 of 3 changed lines fails)" 1 cgates
+expect_status "coverage-gates: --fail-under overrides the workflow" 0 cgates --fail-under 50
+cglcov 1 0 2; echo 99 > "$cg/.coverage-baseline"
+expect_status "coverage-gates: ratchet below .coverage-baseline fails" 1 cgates --fail-under 50
+rm "$cg/.coverage-baseline"; rm "$cg/lcov.info"
+expect_status "coverage-gates: configured report missing is an error" 2 cgates
+cglcov 0 0 1
+git -C "$cg" checkout -q -b docs main; mkdir -p "$cg/docs"; echo x > "$cg/docs/a.md"
+git -C "$cg" add docs; git -C "$cg" commit -qm docs
+out="$(cgates 2>&1)"; st=$?
+[[ "$st" == 0 && "$out" == *"skipped, docs-only change"* ]] \
+  && ok "coverage-gates: docs-only diff is skipped" || bad "coverage-gates: docs-only diff is skipped" "exit $st: $out"
+git -C "$cg" checkout -q feature
+out="$(cgates --base origin/nope 2>&1)"; st=$?
+[[ "$st" == 0 && "$out" == *"skipped, no base ref"* ]] \
+  && ok "coverage-gates: no base ref is skipped" || bad "coverage-gates: no base ref is skipped" "exit $st: $out"
+mkdir -p "$cg/scripts"; cp "$root/templates/scripts/coverage-gates" "$cg/scripts/"
+printf '  verify:\n    uses: Equilux-Group-LLC/engineering-playbook/.github/workflows/verify.yml@v1\n' >> "$cg/.github/workflows/pr-checks.yml"
+out="$(cd "$root" && HARNESS_TOOLKIT="$root" bash "$cg/scripts/coverage-gates" 2>&1)"; st=$?
+[[ "$st" == 1 && "$out" == *"FAIL"*"changed-line coverage"* ]] \
+  && ok "coverage-gates: template wrapper runs the toolkit's gates in its own repo (untested lines fail)" \
+  || bad "coverage-gates: template wrapper runs the toolkit's gates in its own repo (untested lines fail)" "exit $st: $out"
+cglcov 1 1 3
+expect_status "coverage-gates: template wrapper passes a covered diff" 0 env HARNESS_TOOLKIT="$root" bash "$cg/scripts/coverage-gates"
+
 # ---- python ----
 if python3 -m unittest discover -s "$root/test" -p 'test_*.py' -q 2>"$work/py.log"; then ok "python unit tests"; else bad "python unit tests" "$(tail -20 "$work/py.log")"; fi
 

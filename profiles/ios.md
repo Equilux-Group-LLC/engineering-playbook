@@ -71,7 +71,7 @@ Commands are mise tasks in `.mise.toml` wrapping `scripts/*`, found by `.harness
 | `test` | `test:unit`, `test:integration` and `test:deployment` | |
 | `coverage` | `xcodebuild test -testPlan Verify -enableCodeCoverage YES`, then `xcrun xccov` → `build/coverage.json`, converted to Cobertura for the shared gate | |
 | `verify:fast` | Toolchain check → `format:check` → `swiftlint` → `check-layering` → token drift → `typecheck` → `pnpm --dir Edge test`. No `xcodebuild` | **< 60 s** |
-| `verify` | `scripts/verify`: toolchain → generate → token drift → format → lint → Edge typecheck + Vitest → layering → `check-a11y-ids` → `check-strings --source` → `check-privacy` → `check-catalog` → script and lint-rule tests → plist lint → local Worker (`scripts/edge-dev`) → `xcodebuild test` (`Verify` test plan without `AppUITests`, iPhone 17 Pro, coverage on; any skipped test fails) → `check-strings --catalog` → `Package.resolved` sync → coverage gate → `check-bundle-secrets` → stop the Worker | **< 5 min** with a warm build cache |
+| `verify` | `scripts/verify`: toolchain → generate → token drift → format → lint → Edge typecheck + Vitest → layering → `check-a11y-ids` → `check-strings --source` → `check-privacy` → `check-catalog` → script and lint-rule tests → plist lint → local Worker (`scripts/edge-dev`) → `xcodebuild test` (`Verify` test plan without `AppUITests`, iPhone 17 Pro, coverage on; any skipped test fails) → `check-strings --catalog` → `Package.resolved` sync → coverage gate (per-target floors) → `scripts/coverage-gates` (changed lines ≥ 80% against `origin/main` and the `.coverage-baseline` ratchet, the same scripts and thresholds as PR Checks, on `build/coverage.xml`) → `check-bundle-secrets` → stop the Worker | **< 5 min** with a warm build cache |
 | `verify:release` | `scripts/verify --release`: the same stages, with the whole `Verify` test plan (the UI journeys included) | **< 15 min** |
 | `smoke:<env>` | `scripts/smoke-<env>.sh` | < 2 min |
 
@@ -111,7 +111,11 @@ been read, whatever its checks say.
 | `Edge/` | ≥ 80% line coverage (Vitest with the Istanbul provider). Not gated yet: see below |
 | Total | Ratchet against `.coverage-baseline`; never lower it |
 
-The gate runs inside `scripts/verify` from `build/Verify.xcresult` (`xcrun xccov view --report --json`).
+The per-target gate runs inside `scripts/verify` from `build/Verify.xcresult` (`xcrun xccov view --report --json`).
+The changed-line floor and the total ratchet also run inside `scripts/verify`: after the Cobertura report
+(`build/coverage.xml`) is written, it calls `scripts/coverage-gates` (playbook Part 7), which runs the same
+`diff-coverage.py` and `coverage-ratchet.py` as PR Checks, at the toolkit ref `pr-checks.yml` pins. A branch whose
+changed lines are under 80% now fails local `verify` instead of first failing in CI.
 
 **`Edge/` exception (template ADR 0022).** `Edge/` gets 80%, not 85%, and the floor is recorded but not
 enforced. Cloudflare's Workers Vitest pool can't produce V8 coverage, so measuring Edge needs

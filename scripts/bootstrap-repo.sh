@@ -55,7 +55,8 @@ mkdir -p "$target/docs"
 refreshed+=("docs/testing-harness-playbook.md")
 refresh "$toolkit/scripts/run-contract.sh" ".harness/run-contract.sh"
 refresh "$toolkit/scripts/guard-test-weakening.sh" ".harness/guard-test-weakening.sh"
-chmod +x "$target/.harness/run-contract.sh" "$target/.harness/guard-test-weakening.sh"
+refresh "$toolkit/templates/scripts/coverage-gates" "scripts/coverage-gates"
+chmod +x "$target/.harness/run-contract.sh" "$target/.harness/guard-test-weakening.sh" "$target/scripts/coverage-gates"
 refresh "$toolkit/templates/cursor/testing.mdc" ".cursor/rules/testing.mdc"
 
 upsert_block "$target/AGENTS.md" "$toolkit/templates/AGENTS.testing.md"
