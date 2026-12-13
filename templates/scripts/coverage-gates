@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Run the CI coverage gates locally: call this as the last step of `verify`, after the coverage report is written.
+# Template file from Equilux-Group-LLC/engineering-playbook (templates/scripts/coverage-gates); do not edit here.
+#
+# It holds no gate logic. It fetches the playbook toolkit at the ref this repo's PR Checks workflow pins
+# (`verify.yml@<ref>` in .github/workflows/pr-checks.yml) and runs that toolkit's scripts/coverage-gates.sh, which
+# runs the same diff-coverage.py and coverage-ratchet.py as CI, with the thresholds read from the same workflow.
+#
+# Env: HARNESS_TOOLKIT=<dir>  use this toolkit checkout instead of fetching (tests, offline work)
+set -euo pipefail
+cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
+config=.github/workflows/pr-checks.yml
+ref="$(sed -nE 's/.*engineering-playbook\/\.github\/workflows\/verify\.yml@([^[:space:]#]+).*/\1/p' "$config" 2>/dev/null | head -1)"
+ref="${ref:-v1}"
+
+toolkit="${HARNESS_TOOLKIT:-}"
+if [[ -z "$toolkit" ]]; then
+  toolkit="${XDG_CACHE_HOME:-$HOME/.cache}/equilux-harness/$ref"
+  url="${HARNESS_REPO_URL:-https://github.com/Equilux-Group-LLC/engineering-playbook.git}"
+  [[ -d "$toolkit/.git" ]] || { mkdir -p "$toolkit"; git -C "$toolkit" init -q; git -C "$toolkit" remote add origin "$url"; }
+  # A tag like v1 moves with each release, so fetch it every run; fall back to the cached copy when offline.
+  if git -C "$toolkit" fetch -q --depth 1 origin "$ref" 2>/dev/null; then
+    git -C "$toolkit" checkout -q --force FETCH_HEAD
+  elif [[ -f "$toolkit/scripts/coverage-gates.sh" ]]; then
+    echo "coverage-gates: could not fetch toolkit $ref; using the cached copy" >&2
+  else
+    echo "coverage-gates: cannot fetch the playbook toolkit at $ref and none is cached; connect and re-run" >&2
+    exit 2
+  fi
+fi
+exec bash "$toolkit/scripts/coverage-gates.sh" --config "$config" "$@"

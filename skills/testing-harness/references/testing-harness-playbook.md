@@ -335,7 +335,7 @@ files. Required checks, all of which MUST pass:
 | --- | --- |
 | `secrets` | Secret scan over the commits the PR adds |
 | `verify` | The same `verify` command as the laptop, with `CI=true` |
-| `coverage` | Changed-line coverage ≥ the profile's floor (80% by default); total coverage must not decrease (ratchet); per-target floors where the profile sets them |
+| `coverage` | Changed-line coverage ≥ the profile's floor (80% by default); total coverage must not decrease (ratchet); per-target floors where the profile sets them. Local `verify` runs the same two gates (Part 7), so a PR that passes `verify` on the laptop does not fail here on coverage |
 | `tests-changed` | Fails if source files changed but no test files changed, unless the PR has the `no-test-needed` label **and** a one-line reason in the PR body |
 | `e2e` | L5 suite (when applicable) |
 | `issue-link` | A PR into the default branch closes its issue (`Closes #N`, `Fixes #N` or `Resolves #N`) or says `No issue: <reason>`. PRs into other branches pass, and so do PRs authored by `dependabot[bot]`, which writes its own description; no other author is exempt |
@@ -408,9 +408,19 @@ it. The platform profile maps each command to its tools and sets the budgets mar
 | `test` | L1 + L2 + L3 + L4 | |
 | `coverage` | `test` with coverage, writes `coverage/lcov.info` (LCOV or Cobertura format) | |
 | `verify:fast` | Gate 0 subset: `format:check` → `lint` → `typecheck` → `test:unit` (fail-fast). The profile lists the exact stages; anything that cannot fit in the budget (app builds, simulators, containers) stays out | < 60 s |
-| `verify` | `format:check` → `lint` → `typecheck` → `build` → `coverage` (fail-fast) | < 5 min, or the profile's budget |
+| `verify` | `format:check` → `lint` → `typecheck` → `build` → `coverage` → coverage gates (fail-fast) | < 5 min, or the profile's budget |
 | `smoke:<env>` | L6 against `<env>` | < 2 min |
 | `verify:release` | Optional: only when the profile defines a release gate (Part 6). `verify` + L5 | The profile's budget |
+
+**Coverage gates in `verify`.** After `coverage` writes its report, `verify` MUST run `scripts/coverage-gates`
+(template copy of `templates/scripts/coverage-gates`): the changed-line gate (`diff-coverage.py`, against the
+merge base of `origin/<default branch>` and `HEAD`) and the total-coverage ratchet (`coverage-ratchet.py`
+against `.coverage-baseline`). These are the scripts `verify.yml` runs in CI, fetched at the ref the repo's
+`pr-checks.yml` pins (`verify.yml@<ref>`), with `coverage-report` and `changed-line-coverage` read from that same
+workflow, so local and CI cannot disagree on a threshold. The step skips, and says so, when no base ref exists
+(run `git fetch origin`) or when every changed path is docs (CI's docs-only skip, decided by the same script).
+A configured report that is missing fails. Under `CI=true` the step MAY be left to `verify.yml`, which runs it
+anyway.
 
 `verify:fast` MUST be a strict subset of `verify`: green `verify` implies green `verify:fast`. A profile MAY
 set `verify`'s budget above 5 minutes when the platform needs it (an iOS build and simulator run); it MUST
@@ -605,6 +615,7 @@ without `template` in `.equilux.yml`, the report is skipped with a note and noth
 `verify.yml` installs the toolchain from `mise.toml` / `.tool-versions` when present (any language), and
 otherwise detects Node, Python and Go. Coverage gates read LCOV or Cobertura reports. The total-coverage
 ratchet compares against a committed `.coverage-baseline` file (raise it when coverage rises; never lower it).
+Local `verify` runs the same two gates through `scripts/coverage-gates` (Part 7), from the same toolkit ref.
 
 A pull request whose changed paths all match `docs-pattern`, and none `docs-exclude-pattern`, skips the build,
 tests and coverage: its `verify` check still runs, on `ubuntu-latest`, and reports success in seconds. Set
