@@ -350,8 +350,9 @@ reviewer reads CI results rather than running tests itself, and names specifical
 
 The review does not wait for CI, which usually finishes later. Its verdict is one of three: **NOT READY** (a
 BLOCKER, a failed check, or CI results it could not read), **READY ONCE CI PASSES** (no blockers, but the checks
-it names were still running) or **READY** (no blockers and every check passed). READY ONCE CI PASSES needs no
-second review: it counts as READY when the checks it names are green, and whoever merges confirms that.
+it names were still running) or **READY** (no blockers and every other check passed). The review never counts
+its own run. READY ONCE CI PASSES needs no second review: it counts as READY when the checks it names are green,
+and whoever merges confirms that.
 
 ### Release gate (optional; a profile opts in)
 

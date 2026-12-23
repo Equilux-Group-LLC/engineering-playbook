@@ -577,9 +577,12 @@ assert -1 not in at and at == sorted(at), "verdicts missing or out of order: %s"
 not_ready, pending, ready = p[at[0]:at[1]], p[at[1]:at[2]], p[at[2]:]
 assert "BLOCKER" in not_ready and "failed" in not_ready and "could not be read" in not_ready, not_ready
 assert "running" in pending and "name" in pending, pending
-assert "every check passed" in ready, ready'
+assert "every other check passed" in ready, "READY must leave this review out: %s" % ready
+# The review is always in progress while it reads CI, so counting itself would make READY impossible.
+assert "Ignore THIS RUN and other runs with its name" in p, "prompt must exclude this review from the checks"
+assert "apart from this review" in pending, "pending must leave this review out: %s" % pending'
 python3 -c "$air_verdict" "$air" 2>"$work/verdict.log" \
-  && ok "ai-review: running CI has its own verdict; failed or unreadable CI is NOT READY" || bad "ai-review: running CI has its own verdict; failed or unreadable CI is NOT READY" "$(tail -1 "$work/verdict.log")"
+  && ok "ai-review: running CI has its own verdict, the review leaves itself out, unreadable CI is NOT READY" || bad "ai-review: running CI has its own verdict, the review leaves itself out, unreadable CI is NOT READY" "$(tail -1 "$work/verdict.log")"
 ! grep -rq 'gh pr checks' "$root"/profiles/*/review-rubric.md \
   && ok "profiles: no rubric sends the reviewer to gh pr checks" || bad "profiles: no rubric sends the reviewer to gh pr checks"
 grep -q 'identical copy of that file is on the default branch' "$air" \

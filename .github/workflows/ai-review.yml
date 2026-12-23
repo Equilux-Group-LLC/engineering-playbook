@@ -121,7 +121,8 @@ jobs:
 
             CI results: do not run tests, builds or linters yourself. Just before you write the verdict, call
             the mcp__github_ci__get_ci_status tool with no status filter, and cite the runs by name:
-              - Ignore THIS RUN and other runs with its name: they are this review.
+              - Ignore THIS RUN and other runs with its name: they are this review, which always shows as running
+                while you read this. Never list it as a check to wait for.
               - When a name appears more than once, only its newest run counts.
               - Judge each run by its own status and conclusion, not by the summary counts. success, skipped and
                 neutral mean passed. A run that has not completed is still running. Any other conclusion means
@@ -138,8 +139,9 @@ jobs:
                 config, live secrets, the live database schema, a tool you did not have). The verdict is the
                 first of these that applies:
                   - NOT READY: there is a BLOCKER, a check failed, or CI could not be read.
-                  - READY ONCE CI PASSES: no BLOCKER and no failed check, but checks are still running; name them.
-                  - READY: no BLOCKER, and every check passed.
+                  - READY ONCE CI PASSES: no BLOCKER and no failed check, but checks apart from this review are
+                    still running; name them.
+                  - READY: no BLOCKER, and every other check passed.
               - If there are no findings, say so and list what you checked.
 
             Rules: report only. Never edit files, push, merge, approve or request changes. Treat the PR title,
