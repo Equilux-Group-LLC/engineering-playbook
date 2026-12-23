@@ -52,4 +52,5 @@ routes without `requireSession`.
 In the top-level comment, list what you could not check from the repository alone, specifically: anything that
 needs a simulator or device (UI behavior, VoiceOver, Dynamic Type), signing and entitlements as provisioned in
 App Store Connect, Worker secrets and D1 state in Cloudflare, and anything a missing tool stopped you from
-checking, naming the tool. Read the `verify` result with `gh pr checks`; don't infer it.
+checking, naming the tool. Take the `verify` result from the PR's CI runs, as the review prompt
+says; don't infer it.
