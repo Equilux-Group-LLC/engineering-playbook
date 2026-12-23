@@ -2,7 +2,7 @@
 
 **Status:** Partly accepted. The owner decided A2.3, A2.4 and C4 on 2026-12-06 (see "Owner decisions"). Options 1, 2
 and 5 remain **Proposed**: they are the author's recommendation, and the owner has not yet stated a view on them.
-**Date:** 2026-12-06 (decisions A2.3, A2.4 and C4 recorded the same day)
+**Date:** 2026-12-06 (decisions A2.3, A2.4 and C4 recorded the same day; C4 amended 2026-12-23)
 **Deciders:** engineering-playbook owner
 **Related:** epic Equilux-Group-LLC/engineering-playbook#28 (workstream #29, task A2, issue #41); churn report
 (`scripts/dep-churn-report`, playbook PR #38, posted on #28)
@@ -244,20 +244,25 @@ all three at those commits. The A2.4 review measured 23 paths for caregiverApp, 
 104-line lockfile lag; those did not reproduce at these commits. If they hold on a newer or different ref, the
 conclusion does not change: any lag is staleness, not a fork, and a sync PR removes it.
 
-**Open risk.** A synced lockfile overwrites an app-added `Edge/` dependency. Until B2 and `check-conformance.sh` handle
-the exemption, an app that adds a dependency and does not record it in `.equilux.yml` loses it on the next sync PR.
+**Remaining risk (updated 2026-12-23).** A synced lockfile overwrites an app-added `Edge/` dependency. The sync and
+`check-conformance.sh` now honor `app_owned:`, and the sync PR warns when it overwrites an app's change or lowers a
+locked version. An app that adds a dependency, does not list the file and merges past the warning still loses it.
 
-### C4: do auth packages auto-merge on patch, minor or never? **Decided: patch only, conditional.**
+### C4: do auth packages auto-merge on patch, minor or never? **Decided: patch only.**
 
-**Decision.** Patch updates of `better-auth`, `@better-auth/*`, `auth` and `jose` auto-merge once required status
-checks exist. Minor and major updates need a human. Everything else (`hono`, `wrangler` and the rest) follows the
-default of the epic's C4: patch and minor auto-merge, major human.
+**Decision.** Patch updates of `better-auth`, `@better-auth/*`, `auth` and `jose` merge automatically. Minor and major
+updates of them need a human. Everything else (`hono`, `wrangler` and the rest) follows the default of the epic's C4:
+patch and minor merge automatically, major needs a human.
 
-**This is conditional and cannot take effect on GitHub Free.** The owner decided to stay on GitHub Free for the
-private repositories. There, required status checks, rulesets and auto-merge cannot be enforced (see
-`docs/plans/required-status-checks.md` in playbook draft PR #40). Until a repository is on a plan that supports them,
-patch updates of auth packages do **not** auto-merge: a human merges them. Do not read this decision as a promise
-that auto-merge is coming.
+**How, on GitHub Free (amended 2026-12-23).** GitHub's own auto-merge and required checks are not available for these
+private repositories. The owner therefore approved a substitute on 2026-12-06
+([comment on #28](https://github.com/Equilux-Group-LLC/engineering-playbook/issues/28#issuecomment-7466089320)): a
+workflow merges a Dependabot PR that fits the rules above once its `PR Checks` job is green. It signs in as a GitHub
+App, not with a personal token. Section 9 of `docs/plans/required-status-checks.md` lists its safety limits.
+
+This is a rule inside a workflow, not one GitHub enforces: a bug in the workflow could merge a red PR. It is **not built
+yet**. Until it is, a human merges every update. This paragraph replaces an earlier one that said auth patches would
+not merge automatically while the repositories stay on GitHub Free.
 
 **Evidence.** These packages are direct runtime dependencies (`Edge/package.json` `dependencies`), and the
 `better-auth` group is one of the update groups behind the epic's 31 Dependabot PRs. The Better Auth contract test
@@ -274,8 +279,8 @@ not checked.
   whether the dependency exists.** That is B1, B2, C1 to C4 and D2, not this ADR.
 - Removal tasks (A3) become child issues only after the owner approves options 1, 2 and 5: option 1 in the template,
   option 5 in nursing-calendar and equilluxLLC. Option 4 (decision A2.4) is carried out as part of B2.
-- On GitHub Free, none of C4's auto-merge can be enforced, so routine updates stay human-merged, and the
-  advisory-to-deploy targets in the epic must be met with fewer, cheaper PRs, not with auto-merge.
+- On GitHub Free, C4 runs as a workflow that GitHub does not enforce (amended 2026-12-23, see C4 above). Until that
+  workflow exists, a human merges routine updates.
 
 ## Not verified
 
@@ -298,4 +303,4 @@ not checked.
 - two or more apps need to share Worker code (option 4 package becomes viable); or
 - a dev-scope alert stays open for more than seven days, the plan supports custom rules, and triage cost exceeds fix cost (option 3 rule); or
 - the owner states a view on options 1, 2 and 5, at which point their status moves to Accepted or Rejected; or
-- a repository moves off GitHub Free, so required checks and auto-merge (C4) can take effect.
+- a repository moves off GitHub Free, so required checks and GitHub's own auto-merge can replace the C4 workflow.

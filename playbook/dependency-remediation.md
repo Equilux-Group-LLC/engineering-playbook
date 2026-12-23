@@ -1,10 +1,8 @@
 # Dependency remediation runbook
 
-**Status: draft (epic [#28](https://github.com/Equilux-Group-LLC/engineering-playbook/issues/28), task B4).**
-The wave-4 pass completes the sections marked **TODO**. Everything else below was read from the
-repositories named in it (`ios-app-template`, `caregiverApp`, `secret-agent-man`, this repository), not
-written from memory. Where a repository's `main` has not caught up yet, the text says which file the fact came
-from.
+**Status: in use; last checked against the repositories on 2026-12-23** (epic
+[#28](https://github.com/Equilux-Group-LLC/engineering-playbook/issues/28), task B4). Parts marked **Not built yet**
+wait for tasks C3, C4 and D1 to D4. Until those ship, follow the manual steps given here.
 
 This is the procedure for a Dependabot alert or update in a repository that follows the testing harness
 playbook. Part 4 of the [testing harness playbook](testing-harness-playbook.md) holds the two short rules
@@ -13,9 +11,10 @@ package dependencies of the template family: `ios-app-template`, `caregiverApp`,
 
 ## The shape of the work
 
-1. **Fix upstream once.** `Edge/` is copied from `ios-app-template` into each app (`.equilux.yml` `managed:`
-   list), so a root cause is fixed in the template and carried to the apps with `scripts/sync-template`. Fixing
-   it by hand in each repo costs a PR and a full CI run per repo.
+1. **Fix upstream once.** Four `Edge/` files are synced from `ios-app-template` to every app: `Edge/package.json`,
+   `Edge/pnpm-lock.yaml`, `Edge/pnpm-workspace.yaml` and `Edge/vitest.config.ts`. Fix a root cause in the template
+   and the sync carries it to the apps (section 5). A fix made only in an app can be undone by the next sync,
+   because the sync writes the template's lockfile over the app's.
 2. **Fix the parent, not the leaf.** Upgrade the package that pins the vulnerable one. Use an override only
    under the conditions in the next section.
 3. **Lock the fix in with a floor test**, so a later install, merge or reverted override cannot bring the old
@@ -53,14 +52,18 @@ Rules of thumb:
   override later changes nothing else.
 - **Re-check each override whenever its parent updates.** If the parent's new release drops the pinned
   dependency, delete the override and the floor stays.
-- **An override is not a fix for the runtime path.** In the template family only `hono` is a runtime
-  dependency; everything else that alerts (`undici`, `ws`, `zod`, `esbuild`) is dev and test tooling (via
-  `wrangler`, `miniflare`, `@cloudflare/vitest-plugin`, `drizzle-kit`). Say which it is in the PR.
+- **Say in the PR whether the package is runtime or dev tooling.** Decide by its real parent, not by Dependabot's
+  scope label, which marks `esbuild` as runtime
+  ([ADR-0003](../docs/decisions/0003-reduce-or-isolate-dev-tooling-dependencies.md), option 3):
+  - **Dev tooling:** `miniflare`; `undici`, `ws` and `sharp` when they come from `wrangler` or
+    `@cloudflare/vitest-plugin`; `esbuild`, `@esbuild-kit/*` and `drizzle-kit`.
+  - **Never dev tooling:** `hono`, `better-auth`, `@better-auth/*`, `auth`, `jose`, `drizzle-orm`, `zod`, and
+    anything else listed under `dependencies`.
+- **Never dismiss an alert because it is dev tooling.** The owner decided against an auto-dismiss rule (ADR-0003,
+  A2.3). Fix it like any other.
 
-**TODO (pending ADR A2, [#29](https://github.com/Equilux-Group-LLC/engineering-playbook/issues/29)):** the ADR
-may remove `drizzle-kit` from `Edge/` installs and replace `@cloudflare/vitest-plugin`. If it does, the
-worked example above goes away; keep the policy, replace the example, and record which packages the ADR
-classifies as dev-scope (and whether dev-scope-only alerts may be auto-dismissed).
+ADR-0003 option 1 proposes taking `drizzle-kit` out of `Edge/` installs, which would remove the override above. The
+owner has not decided it, so the override stays.
 
 ## 2. The floor test (IOS-SEC-104)
 
@@ -71,21 +74,24 @@ copy of a package is older than the first patched version.
 - **Invariant:** `IOS-SEC-104` in `test/invariants/CATALOG.yaml`: "The Edge lockfile never goes back to a
   dependency version that a security advisory made us leave." Its `applies_to` is `Edge/pnpm-lock.yaml` and
   `Edge/pnpm-workspace.yaml`, and its `enforced_by` is the test title `locks no copy of %s older than %s`.
-- **Shape:** one entry per package in a `floors` map, each the *first patched version*. The test collects every
-  version the lockfile installs (from its `name@version:` keys) and fails on any below the floor. It also fails
-  when a package is no longer in the lockfile, which prompts you to delete the stale floor.
+- **Shape:** one entry per package in a `floors` map, listing the *first patched version*. A package locked at
+  several majors has one floor per major, oldest first. The test collects every version the lockfile installs (from
+  its `name@version:` keys) and fails on any below its floor. It also fails when a package is no longer in the
+  lockfile, which prompts you to delete the stale floor.
+- **Not synced.** The test is not a managed file, so each app keeps its own copy. A sync brings an app the fixed
+  lockfile but not the raised floor. Make the same floor edit in each app, in a separate PR after the sync PR
+  merges (never on the sync branch).
 
 ```ts
-const floors: Record<string, string> = {
-  esbuild: "0.25.0",
-  hono: "4.13.16",
-  undici: "7.30.1",
-  ws: "8.23.0",
-  zod: "4.6.6",
+const floors: Record<string, string[]> = {
+  esbuild: ["0.25.0"],
+  hono: ["4.13.26"],
+  semver: ["6.3.2", "7.8.6"],
+  // ...
 };
 ```
 
-(Floors as of 2026-12-06 on `caregiverApp`; the file in the template is the source of truth.)
+(An excerpt from 2026-12-23. The file in the template is the source of truth.)
 
 When an advisory arrives:
 
@@ -100,13 +106,22 @@ end-to-end flow.
 
 ## 3. Dependabot grouping
 
-Source: the `dependabot.yml` shared by `ios-app-template` and `caregiverApp` (identical in both).
+`.github/dependabot.yml` is **not** synced: each repository owns its copy, because the settings differ on purpose.
 
-| Ecosystem | Directory | Schedule | Limit | Groups |
-| --- | --- | --- | --- | --- |
-| `github-actions` | `/` | weekly | 5 | none |
-| `npm` | `/Edge` | weekly | 5 | `better-auth` = `better-auth`, `@better-auth/*`; `cloudflare` = `wrangler`, `@cloudflare/*` |
-| `swift` | `/Packages/AppShell`, `/Packages/DesignSystem`, `/Packages/Identity` | weekly | 5 | none |
+| Repository | npm version updates | npm security updates | npm groups |
+| --- | --- | --- | --- |
+| `ios-app-template` | weekly, `/Edge`, limit 5: the source of routine bumps | see below | `better-auth`, `cloudflare` |
+| `caregiverApp`, `secret-agent-man` | off for `/Edge` (`open-pull-requests-limit: 0`) | on | the same two |
+| `equilluxLLC` | off (limit 0) | on | `cloudflare-toolchain`: `wrangler` with `@cloudflare/workers-types` |
+| `caobhin/nursing-calendar` (PRs target `develop`) | weekly, `/`, limit 5 | on | `better-auth`, `cloudflare` |
+
+In the template family, `better-auth` holds `better-auth`, `@better-auth/*` and `auth`; `cloudflare` holds `wrangler`,
+`@cloudflare/*`, `vitest` and `@vitest/*`. The template and both apps also get weekly `github-actions` and Swift
+updates (`/Packages/AppShell`, `/Packages/DesignSystem`, `/Packages/Identity`), limit 5 each.
+
+**Security updates are a repository setting**, not part of `dependabot.yml`: Settings, Advanced Security, "Dependabot
+security updates". Turn it on in the template too. When it is off there, a security PR opens only in the apps, and
+the fix lands in the wrong place first (section 5). `open-pull-requests-limit: 0` does not stop security updates.
 
 Rules (playbook Part 4 plus what the remediation showed):
 
@@ -118,14 +133,9 @@ Rules (playbook Part 4 plus what the remediation showed):
   expect it to rebase: once a person pushes to it, Dependabot stops rebasing it.
 - **Versions are pinned exactly** in the template family, so every bump is a reviewable PR; nothing updates
   silently.
-- **Read a Dependabot PR before it builds on the runner.** Its branch is in the same repository, so `verify`
-  runs the new dependency's code (install scripts, build plugins, tests) on the self-hosted Mac mini (iOS
-  profile). A green check is not a reviewed diff.
-
-**TODO (pending B1 [#30](https://github.com/Equilux-Group-LLC/engineering-playbook/issues/30)):** the epic
-moves routine version updates to the template only, with app repos keeping security updates and
-`open-pull-requests-limit: 0` for template-managed `Edge/`. Document the final per-repo settings once B1
-lands. **TODO (pending C6):** the matching `dependabot.yml` for `caobhin/nursing-calendar`, which has none.
+- **Read a Dependabot PR before you merge it.** CI runs the new dependency's code (install scripts, build plugins,
+  tests) before anyone has read it. `Edge/`-only PRs run on GitHub's Linux runners; Swift PRs, and anything else that
+  needs the full `verify`, run on the self-hosted Mac mini. A green check is not a reviewed diff.
 
 ### Hold deferred majors
 
@@ -148,8 +158,9 @@ Policy:
 - Scope the rule to the package (`dependency-name`) and to `semver-major`, never to a whole ecosystem.
 - Remove the rule in the same PR that takes the major.
 
-**TODO (pending B3, task in [#30](https://github.com/Equilux-Group-LLC/engineering-playbook/issues/30)):**
-link the deferral issue and confirm the exact YAML B3 merged in the template and both apps.
+The one hold today is `typescript` 7, tracked in
+[#34](https://github.com/Equilux-Group-LLC/engineering-playbook/issues/34). The rule above is in `ios-app-template`,
+both apps and `nursing-calendar`.
 
 ## 4. Swift lockfile: `scripts/update-swift-lock`
 
@@ -168,36 +179,38 @@ mise run verify
 git add Config/Package.resolved && git commit && git push
 ```
 
-What the script does (source: `scripts/update-swift-lock` as merged in `secret-agent-man` and the
-`caregiverApp` Edge-release branch): runs `scripts/generate`, then the repository's one
-`xcodebuild -resolvePackageDependencies` call that may change the lockfile (no
+What the script does (it is a synced file, on `main` in the template and both apps): runs `scripts/generate`, then the
+repository's one `xcodebuild -resolvePackageDependencies` call that may change the lockfile (no
 `-onlyUsePackageVersionsFromResolvedFile`), starting from the committed lock so pins that still satisfy the
 manifests stay put. It stops without touching `Config/Package.resolved` if resolution fails. Run it after any
 change to a version in a `Packages/*/Package.swift` or `project.yml`, yours or Dependabot's.
 
 Do it after Dependabot has opened or last rebased the PR; a commit you push to its branch ends rebasing.
 
-Caveat found while drafting: `scripts/update-swift-lock` is not in the `ios-app-template` checkout at
-`~/Projects/ios-app-template` (stale, at `662afc4`), and is not in `caregiverApp`'s `main` checkout. It exists
-in `secret-agent-man`'s and `caregiverApp`'s worktrees. Confirm it is on every `main` and in the template's
-`managed:` list before wave 4 (open question 1 in the PR).
-
-**TODO (pending C3):** a workflow that runs the script and pushes the result on Dependabot Swift PRs. C3
-carries a security constraint: Dependabot-triggered workflows get read-only tokens, so use the `dependabot`
-secrets scope with a narrow token, never a `pull_request_target` checkout of PR code with write secrets.
-Replace the manual steps above with whatever C3 ships, keeping them as the fallback.
+**Not built yet (C3):** a workflow that does this on Dependabot Swift PRs
+([ios-app-template#59](https://github.com/Equilux-Group-LLC/ios-app-template/pull/59)). It uses its own GitHub App with
+`contents: write` only, whose secrets are stored in the *Dependabot* scope, because workflows started by Dependabot
+cannot read Actions secrets. It must never check out PR code under `pull_request_target` with write secrets. The
+manual steps above stay as the fallback.
 
 ## 5. Merge order
 
 One root cause, three repos. Order matters because the apps copy from the template.
 
-1. **Template first.** Land the fix in `ios-app-template` (parent bump or override, floor raised, lockfile
-   re-locked, `verify` green). Dependabot PRs in the template are the only routine source of version bumps once
-   B1 lands.
-2. **Then sync.** Run `scripts/sync-template` in each app so the same `Edge/` change arrives as one
-   `chore(sync): template <sha>` PR that needs no hand edits. If a Dependabot security PR for the same
-   advisory is already open in the app, the sync PR supersedes it: say so in the PR body and close the
-   Dependabot one as superseded.
+1. **Template first.** Land the fix in `ios-app-template` (floor raised, parent bump or override, lockfile re-locked,
+   `verify` green), even when the alert or the Dependabot PR appeared in an app.
+2. **The sync PRs open by themselves.** A push to the template's `main` that changes a managed path starts the
+   template's "Sync Downstream" workflow. It opens or updates one `chore(sync): template <sha>` PR in every app listed
+   in [`docs/downstream-repos.yml`](../docs/downstream-repos.yml). In each one:
+   - **Read the warnings first.** "Overwrites changes made in this app" and "Lowers locked package versions" mean
+     that merging would undo work in the app. Move that work to the template, or list the file under `app_owned:` in
+     the app's `.equilux.yml`, then let the sync run again. The warnings do not block the merge.
+   - **Do not push to `bot/template-sync`.** Every sync rebuilds it.
+   - **Merge it when `PR Checks` is green.** A person does this.
+   - **Close an app's Dependabot PR as superseded only after the sync PR has merged**, and only if the sync brings at
+     least the same version. The sync comments on the Dependabot PR when that is true.
+   - If no sync PR appears, read the last "Sync Downstream" run in the template. It can also be started by hand, with
+     a dry run option. `scripts/sync-template` in an app is the manual fallback.
 3. **Then rebase the apps.** Open app branches and PRs that touch `Edge/pnpm-lock.yaml` rebase onto the merged
    sync. Lockfile conflicts between sibling PRs are resolved by re-running `pnpm install` against the merged
    `package.json`, never by hand-editing the lock.
@@ -215,11 +228,15 @@ Per-PR checklist, for the author or the agent:
   exempt from the issue-link check since playbook 1.7.1).
 - [ ] `mise run verify` result reported as it was.
 
-**TODO (pending B2):** the sync automation and the list of downstream repositories. **TODO (pending C4):**
-auto-merge rules: the epic proposes `dependabot/fetch-metadata` plus `gh pr merge --auto --squash` for semver
-patch and minor once required checks pass, with majors and an allowlist of auth-sensitive packages
-(`better-auth*`, `jose`) needing a human. The auth-package decision is an owner decision still open; do not
-describe auto-merge as policy until C2 (required checks) and C4 land.
+**Who merges.** Today a person merges every PR, once `PR Checks` is green. **Not built yet (C4):** a workflow that
+merges Dependabot PRs when `PR Checks` is green. The owner approved these limits (ADR-0003, C4):
+
+| Update | Merged by |
+| --- | --- |
+| Patch or minor, any package except auth | the workflow |
+| Patch of `better-auth`, `@better-auth/*`, `auth` or `jose` | the workflow |
+| Minor of those auth packages | a person |
+| Any major | a person |
 
 ## 6. Stale or infrastructure failures versus real ones
 
@@ -228,7 +245,9 @@ F4). Check this list before you debug the code.
 
 | Symptom | Cause | What to do |
 | --- | --- | --- |
-| `verify` fails or hangs in about 10 seconds; or a job is "lost" / stuck queued on the self-hosted runner | Mac mini runner lost, asleep or out of disk (seen on `secret-agent-man` PRs #4 to #8; also `equilluxLLC` #60, whose cause is not yet diagnosed) | Re-run the job. If it recurs, check the runner (`docs/ci.md` "Keep the Mac mini available": service installed, never sleeps, at least 40 GB free). Do not change code to fix it. |
+| A job is "lost", or waits in the queue, on the self-hosted runner | Mac mini runner lost, asleep or out of disk (seen on `secret-agent-man` PRs #4 to #8) | Re-run the job. If it recurs, check the runner (`docs/ci.md` "Keep the Mac mini available": service installed, never sleeps, at least 40 GB free). Do not change code to fix it. |
+| `npm ci` fails in about 10 seconds with `ERESOLVE` | **Real, not infrastructure:** `wrangler` moved without the `@cloudflare/workers-types` version it needs (`equilluxLLC` #60 and #67) | Bump both together, and keep them in one Dependabot group. |
+| `verify` on a sync PR fails in script tests that pass on the app's `main` | **Real:** the sync removed a fix that only the app had | Section 5, "Read the warnings first". Put the fix in the template. |
 | Build or snapshot failures after a runner update; the Xcode version in the log is not the one in `.xcode-version` | Xcode pin out of step with the runner (the pin was 27.1; the runner had 27.2) | Update the pin and re-record affected snapshots in a separate PR (`caregiverApp` did this: "Pin Xcode 27.2", "Re-record four dark XXXL snapshots under Xcode 27.2"), then rebase. |
 | `issue-link` fails on a Dependabot PR | Dependabot writes its own description. Fixed in playbook `v1.7.1` (the exemption is by PR author `dependabot[bot]`) | Make sure the caller uses a `@v1` that includes it. Do not edit the Dependabot body. |
 | Swift Dependabot PR: "Could not resolve package dependencies" | `Config/Package.resolved` not updated by Dependabot | Section 4. Expected, not a bug in the update. |
@@ -237,37 +256,46 @@ F4). Check this list before you debug the code.
 | The Dependabot PR was closed and a new one appeared | Regrouping | Work on the new one. |
 
 How to tell it is real: the failure reproduces locally (`mise run verify` on your development Mac), the log
-names a test, type error or advisory (the floor test, `pnpm audit`), and it is the same on a re-run. A failure
-that disappears on re-run, or that happens before any of the repo's code runs, is infrastructure.
+names a test, type error, dependency conflict or advisory (the floor test, `pnpm audit`), and it is the same on a
+re-run. A failure that disappears on a re-run is infrastructure or a flaky test. When the Swift tests fail, the end of
+the job log names each failing test.
 
-**Caveat:** `main` has no required status checks yet (epic finding F4, task C2), so a green or red check does
-not gate merging; read each check rather than relying on the aggregate. **TODO (pending C1):** after Edge-only
-changes move to GitHub-hosted Linux runners, drop the Mac-mini rows for npm-only PRs and re-measure whether
-"runner lost" recurs.
+**Read `PR Checks`.** The job `verify / PR Checks` is green only when every `verify` job the change needed passed. An
+`Edge/`-only PR runs the Edge job on GitHub's Linux runners and skips the Mac mini, so a skipped `Verify` job is normal
+there. A sync PR also changes files outside `Edge/`, so it runs the full `verify`. The other checks (secrets,
+conformance, issue-link, tests-changed, review) are separate; read them too. `equilluxLLC` and `nursing-calendar` do
+not have this job yet.
+
+**Nothing blocks a red merge in the private repositories.** GitHub Free has no required checks there
+([plan](../docs/plans/required-status-checks.md)). Merge only on green.
 
 ## 7. Deploy after the fix
 
-A merged fix is not live until the Worker is deployed. As of 2026-12-06, deploys are `workflow_dispatch` only
-("Deploy Worker", `development` or `production`; production only from `main`, behind environment reviewers),
-`scripts/deploy-worker` records a D1 Time Travel bookmark, and a failed smoke test does **not** roll back: the
-job summary prints the rollback commands. Read-only smoke checks: `mise run smoke:development` and
-`mise run smoke:production`.
+A merged fix is not live until the Worker is deployed, and nothing deploys it for you. In the template family, run the
+"Deploy Worker" workflow by hand:
 
-**TODO (pending D2, D3, D4):** auto-deploy to dev on merge, one-click prod, and the local loop
-`mise run deps:fix` (bump, `install --frozen-lockfile` re-lock, audit, floor and Edge tests,
-`wrangler deploy --dry-run`, optional `wrangler versions upload`). Document the exact command and flags once
-D4 ships; do not invent them before then.
+1. Choose `development`. It typechecks and tests the Worker, records a D1 Time Travel bookmark, applies the
+   migrations, deploys, and runs the smoke test against the deployed commit.
+2. When that is green, ask the owner to approve production, then choose `production`. It deploys only from `main`.
+   **No reviewer gate stops it**: GitHub Free has none for private repositories, so an agent must ask first.
 
-## 8. Reusable prompt (stub)
+A failed smoke test does **not** roll back. The job summary prints the rollback commands for the code and the database.
+Read-only smoke checks: `mise run smoke:development` and `mise run smoke:production`.
 
-The repository has a skills convention (`skills/<name>/SKILL.md`, linked by `scripts/install-local.sh`), but
-adding a skill means a new directory plus an installer change and its tests, which is more than this draft
-should touch. Until the final B4, point an agent at this file:
+**Not built yet:** a preview for each PR (D1), automatic deploys to development on merge (D2), a production deploy that
+refuses a commit not already verified in development (D3), and the local command `mise run deps:fix` (D4). Document
+each one here when it ships; do not invent commands before then.
 
-> Remediate Dependabot alert `<id>` in `<repo>`. Follow `playbook/dependency-remediation.md`: raise the floor
-> in `Edge/test/dependencyFloors.test.ts` and see it fail; fix the parent (override only under section 1);
-> re-lock; run `mise run verify`; fix in `ios-app-template` first and sync to the apps. Report the real
-> `verify` result.
+## 8. Reusable prompt
 
-**TODO (wave 4):** decide whether this becomes `skills/dependency-remediation/` and register it in
+Point an agent at this file:
+
+> Remediate Dependabot alert `<id>` in `<repo>`. Follow `playbook/dependency-remediation.md`. Work in
+> `ios-app-template` first, even if the alert is in an app: raise the floor in `Edge/test/dependencyFloors.test.ts` and
+> see it fail; fix the parent (override only under section 1); re-lock; run `mise run verify`. After the owner merges,
+> check the sync PR in each app for warnings and a green `PR Checks`, and raise the same floor in each app. Do not
+> merge, close a PR or deploy to production without the owner's approval. Report the real `verify` result, and say
+> what is merged but not deployed.
+
+**Open (final B4):** decide whether this becomes `skills/dependency-remediation/` and register it in
 `install-local.sh`.

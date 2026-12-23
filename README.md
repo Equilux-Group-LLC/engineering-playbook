@@ -17,7 +17,7 @@ The two `.github` repositories ([org](https://github.com/Equilux-Group-LLC/.gith
 | Path | What it is |
 | --- | --- |
 | [`playbook/testing-harness-playbook.md`](playbook/testing-harness-playbook.md) | **The playbook.** Canonical, technology-agnostic testing architecture and agent instructions |
-| [`playbook/dependency-remediation.md`](playbook/dependency-remediation.md) | **Draft runbook** for Dependabot alerts: overrides, floor tests, grouping, Swift lock, merge order, stale-CI triage |
+| [`playbook/dependency-remediation.md`](playbook/dependency-remediation.md) | **Runbook** for Dependabot alerts: overrides, floor tests, grouping, Swift lock, template-first merge order, CI triage, deploy |
 | [`profiles/`](profiles) | Platform profiles (`web`, `ios`): the tools, time budgets, coverage floors, rubric additions and seed defects that implement the playbook on each platform |
 | [`docs/decisions/`](docs/decisions) | Decision records for this repository (for example what moves a profile from Draft to Active) |
 | [`docs/downstream-repos.yml`](docs/downstream-repos.yml) | The apps that receive template updates; the template's sync workflow reads it at run time (checked by `scripts/check-downstream-repos.sh`) |
