@@ -3,7 +3,8 @@
 **Status:** Plan only. Nothing in this document has been applied. Every write below needs the owner's explicit
 approval, per repository.
 **Decision D1 (2026-12-06): stay on the GitHub Free tier.** Sections 4 to 7 therefore stay *dormant*: they apply only
-if the plan changes. Section 9 is the plan that works on Free.
+if the plan changes. Section 9 is the plan that works on Free, and it replaces what the table in section 1 says about
+option c: C4 and workstream D go ahead in a form that needs no paid plan.
 **Date:** 2026-12-06 (state read with read-only `gh api` calls on this date)
 **Related:** Equilux-Group-LLC/engineering-playbook#28 (epic), #31 (workstream C); depends on task C1 (the
 aggregate `PR Checks` job in the shared `verify.yml`); unblocks C4 and workstream D.
@@ -62,11 +63,10 @@ of it.
 | engineering-playbook | `Lint and test toolkit`, `secrets / Secret scan (gitleaks)`, `PR closes its issue` | Does not use the shared `verify.yml`. |
 | nursing-calendar | `Verify (build / lint / tests)`, `Secret scan (gitleaks)`, `tests-changed / Tests changed with code`, `Independent review`, `Issue links` | Does not use the shared `verify.yml` yet; names differ from every other repo. `Independent review` and `Issue links` are SKIPPED on Dependabot PRs. |
 
-**The aggregate `PR Checks` job does not exist yet.** No C1 PR was open in `engineering-playbook` when this was
-written (`gh pr list` shows only merged PRs; no C1 branch pushed). In the caller repos the *workflow* is named
-`PR Checks`, which is a different thing from a job of that name. When C1 lands, read the real check-run name from
-a PR in one app repo before writing it into any rule. A job `PR Checks` inside a reusable workflow called as job
-`verify` would normally report as `verify / PR Checks`, but that is an expectation, not an observation.
+**The aggregate job now exists (updated 2026-12-23).** C1 shipped it in the shared `verify.yml`. In `ios-app-template`,
+`caregiverApp` and `secret-agent-man` it reports as `verify / PR Checks`, which is the name a rule would use. The caller
+*workflow* is also named `PR Checks`; that is a different thing. `equilluxLLC` pins an older playbook release and does
+not have the job yet.
 
 ## 4. Proposed rule per repo
 
@@ -242,8 +242,8 @@ Policy: until the owner says otherwise, all code work and related platforms depe
   reads, even though GitHub cannot enforce it.
 - **Convention in place of enforcement:** merge only when the aggregate (or `gh pr checks`) is green. The owner
   already merges every PR by hand, so this holds in practice.
-- **C4 without GitHub auto-merge.** Native auto-merge needs a branch rule on private repos, so it is unavailable.
-  A free substitute is a workflow that runs on completion of the PR workflow, confirms the aggregate check
+- **C4 without GitHub auto-merge** (approved by the owner on 2026-12-06, not built yet). Native auto-merge needs a
+  branch rule on private repos, so it is unavailable. A free substitute is a workflow that runs on completion of the PR workflow, confirms the aggregate check
   succeeded on the PR head SHA, and merges patch/minor Dependabot PRs itself with `gh pr merge`. Merging through the
   API needs no branch rule. Caveats for the C4 design: it needs `pull-requests: write` and `contents: write`; merges
   made with `GITHUB_TOKEN` do not start further workflows (so deploy must not hang off a push trigger it created
