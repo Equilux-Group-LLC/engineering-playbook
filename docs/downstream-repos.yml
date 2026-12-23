@@ -2,7 +2,8 @@
 #
 # What reads this: the sync workflow in the template repository named by `template` below
 # (Equilux-Group-LLC/ios-app-template). On each run it reads this file from the playbook's main
-# branch and opens one DRAFT pull request per listed app with the template's changes. The owner
+# branch and opens one pull request per listed app with the template's changes. It is not a draft:
+# draft pull requests skip the app's verify, and a sync PR must pass the app's checks. The owner
 # reviews and merges those; nothing here merges anything. The template keeps no copy of this list.
 #
 # Shape (checked by scripts/check-downstream-repos.sh, run by test/run.sh):
