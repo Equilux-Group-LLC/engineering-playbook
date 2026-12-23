@@ -1,7 +1,7 @@
 name: Tests changed (reusable)
 
 # Playbook Gate 3 "tests-changed": source changed => tests changed, unless the PR has the opt-out label and
-# a "No test needed: <reason>" line in its description.
+# a "No test needed: <reason>" line in its description. Pull requests from the template sync App are exempt.
 # Call from a workflow triggered on pull_request with types including labeled, unlabeled and edited.
 
 on:
@@ -48,6 +48,10 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_BASE_REPO: ${{ github.repository }}
           OPT_OUT_LABEL: ${{ inputs.opt-out-label }}
           SOURCE_PATTERN_INPUT: ${{ inputs.source-pattern }}
           TEST_PATTERN_INPUT: ${{ inputs.test-pattern }}
