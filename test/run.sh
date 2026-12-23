@@ -547,8 +547,41 @@ expect_status "edge-checks: missing directory fails" 2 ec "$work/does-not-exist"
 
 # ---- review and verify workflows ----
 air="$root/.github/workflows/ai-review.yml"
-grep -q 'Bash(gh pr checks:\*)' "$air" && grep -q 'do not run tests, builds or linters yourself' "$air" \
-  && ok "ai-review: reviewer reads check results instead of running tests" || bad "ai-review: reviewer reads check results instead of running tests"
+# ios-app-template#26: in the Claude step `gh` holds the Claude App's token, which this workflow's `permissions:` do
+# not affect, so `gh pr checks` is denied. The action's github_ci tools use the job's own token. `github_token` would
+# replace the App token and skip the check that the caller matches the default branch, so it must stay unset.
+air_ci='import re, sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["review"]["steps"]
+w = next(s for s in steps if s.get("name") == "Claude review")["with"]
+allowed = re.search(r"--allowedTools \"([^\"]*)\"", w["claude_args"]).group(1).split(",")
+want = ["mcp__github_inline_comment__create_inline_comment", "mcp__github_ci__get_ci_status",
+        "mcp__github_ci__get_workflow_run_details", "Bash(gh pr comment:*)", "Bash(gh pr diff:*)",
+        "Bash(gh pr view:*)", "Read", "Grep", "Glob"]
+assert sorted(allowed) == sorted(want), "allowed tools: %s" % allowed
+assert w.get("track_progress") is True, "track_progress loads the github_ci tools"
+extra = {"github_token", "additional_permissions", "allowed_non_write_users"} & set(w)
+assert not extra, "inputs that change the token or who may run: %s" % extra
+p = " ".join(w["prompt"].split())
+assert "gh pr checks" not in p, "prompt names gh pr checks, which is denied"
+for text in ("mcp__github_ci__get_ci_status", "mcp__github_ci__get_workflow_run_details",
+             "do not run tests, builds or linters yourself", "THIS RUN: ${{ github.run_id }}"):
+    assert text in p, "prompt lacks: %s" % text'
+python3 -c "$air_ci" "$air" 2>"$work/airci.log" \
+  && ok "ai-review: reviewer reads CI with the job-token tools, nothing wider" || bad "ai-review: reviewer reads CI with the job-token tools, nothing wider" "$(tail -1 "$work/airci.log")"
+# A running check is not a defect: it gets its own verdict. Failed or unreadable CI must still be NOT READY.
+air_verdict='import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["review"]["steps"]
+p = " ".join(next(s for s in steps if s.get("name") == "Claude review")["with"]["prompt"].split())
+at = [p.find(v) for v in ("- NOT READY:", "- READY ONCE CI PASSES:", "- READY:")]
+assert -1 not in at and at == sorted(at), "verdicts missing or out of order: %s" % at
+not_ready, pending, ready = p[at[0]:at[1]], p[at[1]:at[2]], p[at[2]:]
+assert "BLOCKER" in not_ready and "failed" in not_ready and "could not be read" in not_ready, not_ready
+assert "running" in pending and "name" in pending, pending
+assert "every check passed" in ready, ready'
+python3 -c "$air_verdict" "$air" 2>"$work/verdict.log" \
+  && ok "ai-review: running CI has its own verdict; failed or unreadable CI is NOT READY" || bad "ai-review: running CI has its own verdict; failed or unreadable CI is NOT READY" "$(tail -1 "$work/verdict.log")"
+! grep -rq 'gh pr checks' "$root"/profiles/*/review-rubric.md \
+  && ok "profiles: no rubric sends the reviewer to gh pr checks" || bad "profiles: no rubric sends the reviewer to gh pr checks"
 grep -q 'identical copy of that file is on the default branch' "$air" \
   && ok "ai-review: no-review error explains the default-branch rule" || bad "ai-review: no-review error explains the default-branch rule"
 grep -q 'scripts/review-rubric.sh .harness-toolkit "$PROFILE"' "$air" && grep -q 'steps.rubric.outputs.text' "$air" \
@@ -560,7 +593,7 @@ got = next(s for s in steps if s.get("name") == "Claude review")["with"].get("al
 assert got == "equilux-template-sync[bot]", got'
 python3 -c "$air_bots" "$air" 2>"$work/bots.log" \
   && ok "ai-review: the template sync App is the only bot allowed" || bad "ai-review: the template sync App is the only bot allowed" "$(tail -1 "$work/bots.log")"
-# `gh pr checks` needs checks, statuses and actions read. A called workflow gets only what both it and its caller
+# The github_ci tools load only with actions read. A called workflow gets only what both it and its caller
 # grant, so ai-review.yml and the caller template must both grant them, and nothing beyond these writes.
 review_perms='import sys, yaml
 wf = yaml.safe_load(open(sys.argv[1]))

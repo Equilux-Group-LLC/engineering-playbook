@@ -339,15 +339,19 @@ files. Required checks, all of which MUST pass:
 | `tests-changed` | Fails if source files changed but no test files changed, unless the PR has the `no-test-needed` label **and** a one-line reason in the PR body. Template sync PRs are exempt (author `equilux-template-sync[bot]`, branch `bot/template-sync`, same repository): the tests for the files they copy are in the template |
 | `e2e` | L5 suite (when applicable) |
 | `issue-link` | A PR into the default branch closes its issue (`Closes #N`, `Fixes #N` or `Resolves #N`) or says `No issue: <reason>`. PRs into other branches pass, and so do PRs authored by `dependabot[bot]`, which writes its own description; no other author is exempt |
-| `review` | Independent AI review against the project rules file and the profile's review rubric, for template sync PRs too; verdict must be READY or every finding dismissed with a reason |
+| `review` | Independent AI review against the project rules file and the profile's review rubric, for template sync PRs too; verdict must be READY, or READY ONCE CI PASSES with those checks now green, or every finding dismissed with a reason |
 
 The `review` check has its own acceptance test: the seeded-defect test in the repository's profile
 (`profiles/<platform>/seeded-defect-test.md`). A throwaway, never-merged PR plants known defects, and the
 review MUST report every one at BLOCKER on the right file and line, with no bogus findings. Until a
 repository has passed it, its review layer is not in place. Re-run it when the review prompt, the profile's
 rubric, the rules file or the review model changes, and record each result in the profile's `results/`. The
-reviewer reads CI results (`gh pr checks`) rather than running tests itself, and names specifically what it
-could not verify.
+reviewer reads CI results rather than running tests itself, and names specifically what it could not verify.
+
+The review does not wait for CI, which usually finishes later. Its verdict is one of three: **NOT READY** (a
+BLOCKER, a failed check, or CI results it could not read), **READY ONCE CI PASSES** (no blockers, but the checks
+it names were still running) or **READY** (no blockers and every check passed). READY ONCE CI PASSES needs no
+second review: it counts as READY when the checks it names are green, and whoever merges confirms that.
 
 ### Release gate (optional; a profile opts in)
 
