@@ -336,10 +336,10 @@ files. Required checks, all of which MUST pass:
 | `secrets` | Secret scan over the commits the PR adds |
 | `verify` | The same `verify` command as the laptop, with `CI=true` |
 | `coverage` | Changed-line coverage ≥ the profile's floor (80% by default); total coverage must not decrease (ratchet); per-target floors where the profile sets them. Local `verify` runs the same two gates (Part 7), so a PR that passes `verify` on the laptop does not fail here on coverage |
-| `tests-changed` | Fails if source files changed but no test files changed, unless the PR has the `no-test-needed` label **and** a one-line reason in the PR body |
+| `tests-changed` | Fails if source files changed but no test files changed, unless the PR has the `no-test-needed` label **and** a one-line reason in the PR body. Template sync PRs are exempt (author `equilux-template-sync[bot]`, branch `bot/template-sync`, same repository): the tests for the files they copy are in the template |
 | `e2e` | L5 suite (when applicable) |
 | `issue-link` | A PR into the default branch closes its issue (`Closes #N`, `Fixes #N` or `Resolves #N`) or says `No issue: <reason>`. PRs into other branches pass, and so do PRs authored by `dependabot[bot]`, which writes its own description; no other author is exempt |
-| `review` | Independent AI review against the project rules file and the profile's review rubric; verdict must be READY or every finding dismissed with a reason |
+| `review` | Independent AI review against the project rules file and the profile's review rubric, for template sync PRs too; verdict must be READY or every finding dismissed with a reason |
 
 The `review` check has its own acceptance test: the seeded-defect test in the repository's profile
 (`profiles/<platform>/seeded-defect-test.md`). A throwaway, never-merged PR plants known defects, and the

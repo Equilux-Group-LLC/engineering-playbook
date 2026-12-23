@@ -28,6 +28,28 @@ expect_status "tests-changed: source without tests fails" 1 tc
 expect_status "tests-changed: label without reason still fails" 1 env PR_LABELS="bug,no-test-needed" bash -c "cd '$r' && bash '$root/scripts/tests-changed.sh' $base HEAD"
 expect_status "tests-changed: label plus reason passes" 0 env PR_LABELS="no-test-needed" PR_BODY=$'Intro\nNo test needed: log message wording only' bash -c "cd '$r' && bash '$root/scripts/tests-changed.sh' $base HEAD"
 expect_status "tests-changed: reason without label fails" 1 env PR_BODY="No test needed: because" bash -c "cd '$r' && bash '$root/scripts/tests-changed.sh' $base HEAD"
+# Issue #53: template sync PRs are exempt, but only with the App as author, its branch, and the same repository.
+tcs() { # tcs <author> <head-ref> <head-repo>
+  env PR_AUTHOR="$1" PR_HEAD_REF="$2" PR_HEAD_REPO="$3" PR_BASE_REPO=example/app PR_TITLE="chore(sync): template 0000000" \
+    bash -c "cd '$r' && bash '$root/scripts/tests-changed.sh' $base HEAD"
+}
+sync_app='equilux-template-sync[bot]'
+expect_status "tests-changed: a template sync PR is exempt" 0 tcs "$sync_app" bot/template-sync example/app
+expect_status "tests-changed: the sync branch from another author is not exempt" 1 tcs octocat bot/template-sync example/app
+expect_status "tests-changed: a login like the sync App's is not exempt" 1 tcs equilux-template-sync bot/template-sync example/app
+expect_status "tests-changed: the sync App on another branch is not exempt" 1 tcs "$sync_app" feature/x example/app
+expect_status "tests-changed: the sync branch in a fork is not exempt" 1 tcs "$sync_app" bot/template-sync octocat/app
+expect_status "tests-changed: missing repository names are not exempt" 1 env PR_AUTHOR="$sync_app" PR_HEAD_REF=bot/template-sync bash -c "cd '$r' && bash '$root/scripts/tests-changed.sh' $base HEAD"
+tc_env='import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["tests-changed"]["steps"]
+env = next(s for s in steps if s.get("name") == "Check")["env"]
+pr = "github.event.pull_request."
+want = {"PR_AUTHOR": pr + "user.login", "PR_HEAD_REF": pr + "head.ref",
+        "PR_HEAD_REPO": pr + "head.repo.full_name", "PR_BASE_REPO": "github.repository"}
+for key, value in want.items():
+    assert env.get(key) == "${{ %s }}" % value, (key, env.get(key))'
+python3 -c "$tc_env" "$root/.github/workflows/tests-changed.yml" 2>"$work/tcenv.log" \
+  && ok "tests-changed: the workflow passes the PR's author, branch and repositories" || bad "tests-changed: the workflow passes the PR's author, branch and repositories" "$(tail -1 "$work/tcenv.log")"
 echo x > "$r/src/app.test.js"; git -C "$r" add -A; git -C "$r" commit -qm test
 expect_status "tests-changed: co-located test file counts" 0 tc
 r2="$work/tc2"; new_repo "$r2"; b2="$(git -C "$r2" rev-parse HEAD)"
@@ -531,6 +553,13 @@ grep -q 'identical copy of that file is on the default branch' "$air" \
   && ok "ai-review: no-review error explains the default-branch rule" || bad "ai-review: no-review error explains the default-branch rule"
 grep -q 'scripts/review-rubric.sh .harness-toolkit "$PROFILE"' "$air" && grep -q 'steps.rubric.outputs.text' "$air" \
   && ok "ai-review: profile rubric is loaded and appended" || bad "ai-review: profile rubric is loaded and appended"
+# Issue #53: the action refuses bot actors unless listed. Only the template sync App may be; "*" would let any App in.
+air_bots='import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["review"]["steps"]
+got = next(s for s in steps if s.get("name") == "Claude review")["with"].get("allowed_bots")
+assert got == "equilux-template-sync[bot]", got'
+python3 -c "$air_bots" "$air" 2>"$work/bots.log" \
+  && ok "ai-review: the template sync App is the only bot allowed" || bad "ai-review: the template sync App is the only bot allowed" "$(tail -1 "$work/bots.log")"
 # `gh pr checks` needs checks, statuses and actions read. A called workflow gets only what both it and its caller
 # grant, so ai-review.yml and the caller template must both grant them, and nothing beyond these writes.
 review_perms='import sys, yaml

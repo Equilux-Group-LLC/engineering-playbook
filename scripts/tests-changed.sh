@@ -2,6 +2,8 @@
 # Gate 3 "tests-changed" check (playbook Part 6).
 # Fails when source files changed but no test files changed, unless the pull request carries the
 # opt-out label AND its body contains a line "No test needed: <reason>".
+# Template sync PRs pass too: they copy managed files whose tests live, and ran, in the template (issue #53).
+# The PR's author, branch and repository must all match; its title is ignored, since anyone can write one.
 #
 # Usage: tests-changed.sh <base-sha> <head-sha>
 # Env:
@@ -10,6 +12,9 @@
 #   PR_LABELS       newline- or comma-separated label names on the PR
 #   PR_BODY         the PR description text
 #   OPT_OUT_LABEL   label name (default: no-test-needed)
+#   PR_AUTHOR       login of the PR's author (github.event.pull_request.user.login)
+#   PR_HEAD_REF     the PR's branch
+#   PR_HEAD_REPO, PR_BASE_REPO   owner/name the PR comes from and goes to; equal unless it is from a fork
 set -euo pipefail
 
 base="${1:?usage: tests-changed.sh <base-sha> <head-sha>}"
@@ -29,6 +34,13 @@ fi
 if [[ -n "$tests" ]]; then
   echo "PASS: source and test files both changed."
   printf 'Tests changed:\n%s\n' "$tests"
+  exit 0
+fi
+
+# Quoted so "[bot]" is literal text, not a pattern. A person's login can't contain brackets.
+if [[ "${PR_AUTHOR:-}" == "equilux-template-sync[bot]" && "${PR_HEAD_REF:-}" == "bot/template-sync" \
+  && -n "${PR_BASE_REPO:-}" && "${PR_HEAD_REPO:-}" == "$PR_BASE_REPO" ]]; then
+  echo "PASS (exempt): template sync PR; the tests for its managed files are in the template."
   exit 0
 fi
 
