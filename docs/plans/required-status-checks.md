@@ -242,10 +242,10 @@ Policy: until the owner says otherwise, all code work and related platforms depe
 - **C1 still ships.** The aggregate `PR Checks` job stays useful as the single signal a human, an agent or a workflow
   reads, even though GitHub cannot enforce it.
 - **Convention in place of enforcement:** merge only when the aggregate (or `gh pr checks`) is green. The owner
-  already merges every PR by hand, so this holds in practice.
-- **C4 without GitHub auto-merge** (approved by the owner on 2026-12-06; built, not switched on in any repository yet).
-  Native auto-merge needs a branch rule on private repos, so it is unavailable. Merging through the API needs no branch
-  rule, so `.github/workflows/dependabot-merge.yml` does it, with its rules in `scripts/dependabot-merge.sh`:
+  merges every PR by hand except the routine Dependabot PRs below, so this holds in practice.
+- **C4 without GitHub auto-merge** (approved by the owner on 2026-12-06; on in `ios-app-template` since 2026-12-24).
+  Native auto-merge needs a branch rule on private repos, so it is unavailable. Merging through the API needs no
+  branch rule, so `.github/workflows/dependabot-merge.yml` does it, with its rules in `scripts/dependabot-merge.sh`:
   - It starts on `workflow_run`, after each pull request workflow completes, and never checks out pull request code.
   - It merges only a Dependabot PR of an allowed update type whose `verify / PR Checks` succeeded on the head SHA, with no
     other check red or unfinished, and passes that SHA to `gh pr merge --match-head-commit`.
