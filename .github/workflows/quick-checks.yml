@@ -1,0 +1,147 @@
+name: Quick checks (reusable)
+
+# The four small Gate 3 checks in one job: secrets, issue-link, tests-changed and conformance. Each takes seconds, but
+# GitHub bills a private repository a whole minute per job, so four jobs cost four minutes and this one costs one.
+# Use it INSTEAD of secret-scan.yml, issue-link.yml, tests-changed.yml and conformance.yml, never beside them.
+# Call with:  uses: Equilux-Group-LLC/engineering-playbook/.github/workflows/quick-checks.yml@v1
+#
+# Call it from its own workflow, triggered on pull_request with types
+#   [opened, synchronize, reopened, edited, labeled, unlabeled]
+# so an edited description or label re-runs only this, not verify. On a push only conformance runs.
+#
+# Every step runs even when an earlier one failed, so one run reports every problem. The steps are copies of the ones
+# in the single workflows; test/run.sh fails when they differ. Order matters: conformance installs the tools the pull
+# request names in its own mise.toml, so it stays last, after the checks those tools could tamper with.
+
+on:
+  workflow_call:
+    inputs:
+      gitleaks-version:
+        type: string
+        default: "8.30.1"
+      source-pattern:
+        description: Extended regex for source paths (tests-changed). Empty = script default.
+        type: string
+        default: ""
+      test-pattern:
+        description: Extended regex for test paths (tests-changed). Empty = script default.
+        type: string
+        default: ""
+      opt-out-label:
+        type: string
+        default: no-test-needed
+      toolkit-ref:
+        description: Ref of Equilux-Group-LLC/engineering-playbook whose scripts to use. Keep equal to the @ref you call.
+        type: string
+        default: v1
+    secrets:
+      template-token:
+        description: Token that can read the template repository (read access to contents). Optional; without it the template drift report is skipped.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  quick-checks:
+    name: Quick checks (secrets / issue link / tests changed / structure)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out harness toolkit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: Equilux-Group-LLC/engineering-playbook
+          ref: ${{ inputs.toolkit-ref }}
+          path: .harness-toolkit
+          persist-credentials: false
+
+      # ---- secrets (secret-scan.yml) ----
+      # Run the binary directly (gitleaks-action needs a license for organizations) and verify its checksum.
+      - name: Install gitleaks
+        if: "!cancelled() && github.event_name == 'pull_request'"
+        env:
+          VERSION: ${{ inputs.gitleaks-version }}
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}"
+          curl -sSfL -o gitleaks.tar.gz "${base}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o checksums.txt   "${base}/gitleaks_${VERSION}_checksums.txt"
+          grep " gitleaks_${VERSION}_linux_x64.tar.gz\$" checksums.txt \
+            | sed 's/  .*/  gitleaks.tar.gz/' | sha256sum --check -
+          tar -xzf gitleaks.tar.gz gitleaks
+
+      # Refs go through env, never straight into the script, so a hostile branch name can't inject shell.
+      - name: Secret scan
+        if: "!cancelled() && github.event_name == 'pull_request'"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "${BASE_SHA}" ]; then
+            ./gitleaks git . --redact --no-banner --verbose --log-opts="${BASE_SHA}..HEAD"
+          else
+            ./gitleaks git . --redact --no-banner --verbose
+          fi
+
+      # ---- issue-link (issue-link.yml) ----
+      # PR text goes through env only; it is untrusted and must never be expanded into the script.
+      - name: Issue link
+        if: "!cancelled() && github.event_name == 'pull_request'"
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash .harness-toolkit/scripts/issue-link.sh
+
+      # ---- tests-changed (tests-changed.yml) ----
+      - name: Tests changed
+        if: "!cancelled() && github.event_name == 'pull_request'"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_BASE_REPO: ${{ github.repository }}
+          OPT_OUT_LABEL: ${{ inputs.opt-out-label }}
+          SOURCE_PATTERN_INPUT: ${{ inputs.source-pattern }}
+          TEST_PATTERN_INPUT: ${{ inputs.test-pattern }}
+        run: |
+          if [ -n "$SOURCE_PATTERN_INPUT" ]; then export SOURCE_PATTERN="$SOURCE_PATTERN_INPUT"; fi
+          if [ -n "$TEST_PATTERN_INPUT" ]; then export TEST_PATTERN="$TEST_PATTERN_INPUT"; fi
+          bash .harness-toolkit/scripts/tests-changed.sh "$BASE_SHA" "$HEAD_SHA"
+
+      # ---- conformance (conformance.yml), last: see the header ----
+      # Only when .equilux.yml names a template and the token was passed. Any failure here skips the drift report;
+      # it never fails the job. The token goes in through the environment, not the command line or the log.
+      - name: Fetch the template at template_ref (optional)
+        if: "!cancelled()"
+        env:
+          TEMPLATE_TOKEN: ${{ secrets.template-token }}
+        run: |
+          [ -n "$TEMPLATE_TOKEN" ] || { echo "No template-token: the template drift report is skipped."; exit 0; }
+          template="$(sed -nE 's/^template:[[:space:]]*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+).*/\1/p' .equilux.yml 2>/dev/null | head -1)"
+          [ -n "$template" ] || exit 0
+          auth="$(printf 'x-access-token:%s' "$TEMPLATE_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$auth"
+          if git -c "http.extraheader=Authorization: Basic $auth" clone --quiet --no-checkout \
+               "https://github.com/$template.git" "$RUNNER_TEMP/template" 2>/dev/null; then
+            echo "TEMPLATE_DIR=$RUNNER_TEMP/template" >>"$GITHUB_ENV"
+          else
+            echo "::notice title=Template drift report skipped::could not read $template with template-token"
+          fi
+
+      - name: Set up tools (mise)
+        if: "!cancelled() && hashFiles('mise.toml', '.mise.toml', '.tool-versions') != ''"
+        uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
+
+      - name: Conformance
+        if: "!cancelled()"
+        run: bash .harness-toolkit/scripts/check-conformance.sh .

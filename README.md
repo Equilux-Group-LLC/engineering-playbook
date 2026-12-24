@@ -21,7 +21,7 @@ The two `.github` repositories ([org](https://github.com/Equilux-Group-LLC/.gith
 | [`profiles/`](profiles) | Platform profiles (`web`, `ios`): the tools, time budgets, coverage floors, rubric additions and seed defects that implement the playbook on each platform |
 | [`docs/decisions/`](docs/decisions) | Decision records for this repository (for example what moves a profile from Draft to Active) |
 | [`docs/downstream-repos.yml`](docs/downstream-repos.yml) | The apps that receive template updates; the template's sync workflow reads it at run time (checked by `scripts/check-downstream-repos.sh`) |
-| [`.github/workflows/`](.github/workflows) | Reusable workflows: `secret-scan`, `verify`, `tests-changed`, `issue-link`, `ai-review`, `conformance` (plus this repo's own `self-test`, `pr-issue-link` and `release`) |
+| [`.github/workflows/`](.github/workflows) | Reusable workflows: `secret-scan`, `verify`, `tests-changed`, `issue-link`, `ai-review`, `conformance`, `quick-checks` (four of those in one job, for private repositories) (plus this repo's own `self-test`, `pr-issue-link` and `release`) |
 | [`dotgithub/`](dotgithub) | Source of both `.github` repositories: default PR template, README, and the "Equilux PR Checks" / "Equilux PR Review" / "Equilux PR Tests Changed" / "Equilux PR Issue Link" workflow templates |
 | [`templates/`](templates) | Starter files the bootstrap script copies into a project, and the `verify` skill platform templates copy (`templates/claude/skills/verify/`) |
 | [`skills/testing-harness/`](skills/testing-harness) | Claude skill (Claude Code on your Mac and your claude.ai account) |
