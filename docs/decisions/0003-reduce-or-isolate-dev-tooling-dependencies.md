@@ -271,9 +271,9 @@ private repositories. The owner therefore approved a substitute on 2026-12-06
 workflow merges a Dependabot PR that fits the rules above once its `PR Checks` job is green. It signs in as a GitHub
 App, not with a personal token. Section 9 of `docs/plans/required-status-checks.md` lists its safety limits.
 
-This is a rule inside a workflow, not one GitHub enforces: a bug in the workflow could merge a red PR. It is **not built
-yet**. Until it is, a human merges every update. This paragraph replaces an earlier one that said auth patches would
-not merge automatically while the repositories stay on GitHub Free.
+This is a rule inside a workflow, not one GitHub enforces: a bug in the workflow could merge a red PR. It is **built
+but not switched on in any repository yet**. Until it is, a human merges every update. This paragraph
+replaces an earlier one that said auth patches would not merge automatically while the repositories stay on GitHub Free.
 
 **Evidence.** These packages are direct runtime dependencies (`Edge/package.json` `dependencies`), and the
 `better-auth` group is one of the update groups behind the epic's 31 Dependabot PRs. The Better Auth contract test
