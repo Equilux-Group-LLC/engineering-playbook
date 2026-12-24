@@ -1,8 +1,8 @@
 # ADR-0003: Reduce or isolate dev-tooling dependencies
 
-**Status:** Partly accepted. The owner decided A2.3, A2.4 and C4 on 2026-12-06 (see "Owner decisions"). Options 1, 2
-and 5 remain **Proposed**: they are the author's recommendation, and the owner has not yet stated a view on them.
-**Date:** 2026-12-06 (decisions A2.3, A2.4 and C4 recorded the same day; C4 amended 2026-12-23)
+**Status:** Accepted. The owner decided A2.3, A2.4 and C4 on 2026-12-06, and accepted the recommendations for options
+1, 2 and 5 on 2026-12-23 (see "Owner decisions"). Options 1 and 5 are not carried out yet.
+**Date:** 2026-12-06 (C4 amended, and options 1, 2 and 5 decided, 2026-12-23)
 **Deciders:** engineering-playbook owner
 **Related:** epic Equilux-Group-LLC/engineering-playbook#28 (workstream #29, task A2, issue #41); churn report
 (`scripts/dep-churn-report`, playbook PR #38, posted on #28)
@@ -80,11 +80,11 @@ Edge tests can no longer prove.
 
 | # | Option | Rows removed | Effort | Test fidelity lost | Recommendation |
 |---|---|---|---|---|---|
-| 1 | Take `drizzle-kit` out of `Edge/` installs | 3 (`esbuild`), plus one override and the unmaintained `@esbuild-kit` chain | S | None | **Do it** |
-| 2 | `@cloudflare/vitest-plugin` → plain `vitest` | 3 (`zod`); `undici`, `ws`, `sharp` stay because `wrangler` keeps `miniflare` | L | High: the tests run against a real D1 | **Do not do it now** |
+| 1 | Take `drizzle-kit` out of `Edge/` installs | 3 (`esbuild`), plus one override and the unmaintained `@esbuild-kit` chain | S | None | **Accepted: do it** |
+| 2 | `@cloudflare/vitest-plugin` → plain `vitest` | 3 (`zod`); `undici`, `ws`, `sharp` stay because `wrangler` keeps `miniflare` | L | High: the tests run against a real D1 | **Accepted: keep the plugin** |
 | 3 | Classify dev-scope alerts, maybe auto-dismiss | 0 removed; hides up to 57 rows | S (classify) or S (rule) | None, but visibility is lost | **Decided (A2.3): classify, no auto-dismiss rule now** |
 | 4 | Single source for `Edge/` | 0 directly; stops one root cause being fixed three times | M | None | **Decided (A2.4): keep copy-and-sync, sync four toolchain files** |
-| 5 | Standardise the toolchain | 0 | S for pnpm repos, M for equilluxLLC | None | **pnpm and exact pins everywhere; release-age delay for pnpm repos** |
+| 5 | Standardise the toolchain | 0 | S for pnpm repos, M for equilluxLLC | None | **Accepted: pnpm and exact pins everywhere; release-age delay for pnpm repos** |
 
 ### Option 1: take `drizzle-kit` out of `Edge/` installs
 
@@ -198,7 +198,18 @@ No pnpm workspace sets `minimumReleaseAge` and no `dependabot.yml` sets `cooldow
 
 ## Owner decisions
 
-The owner decided these three on 2026-12-06. Options 1, 2 and 5 are not decided here.
+The owner decided A2.3, A2.4 and C4 on 2026-12-06, and options 1, 2 and 5 on 2026-12-23.
+
+### Options 1, 2 and 5. **Decided: the recommendations are accepted as written.**
+
+- **Option 1:** take `drizzle-kit` out of `Edge/` installs and run it pinned, on demand. The apps go first: the sync
+  copies `Edge/package.json` but not `Edge/drizzle.config.ts`, so each app must drop its `drizzle-kit` import before the
+  template removes the package. Otherwise the sync PR fails the app's typecheck.
+- **Option 2:** keep `@cloudflare/vitest-plugin`. There is nothing to do.
+- **Option 5:** pnpm and exact pins everywhere, and a release-age delay in the pnpm repositories. equilluxLLC's move from
+  npm to pnpm comes last.
+
+The follow-up issues are listed on #29.
 
 ### A2.3: may dev-scope-only alerts be auto-dismissed, and which packages? **Decided: no rule now.**
 
@@ -272,13 +283,13 @@ not checked.
 
 ## Consequences
 
-- If options 1 and 5 are accepted, the template family loses one override and one unmaintained chain, and the three
-  repos with `Edge/` share an enforced toolchain. Their alert count does not drop meaningfully: 57 of 93 rows come from
+- Once options 1 and 5 are carried out, the template family loses one override and one unmaintained chain, and the
+  three repos with `Edge/` share an enforced toolchain. Their alert count does not drop meaningfully: 57 of 93 rows come from
   `wrangler`, and nothing in this ADR removes `wrangler`.
 - **The real lever for `undici`, `ws` and `sharp` is how fast a `wrangler` bump reaches every repository, not
   whether the dependency exists.** That is B1, B2, C1 to C4 and D2, not this ADR.
-- Removal tasks (A3) become child issues only after the owner approves options 1, 2 and 5: option 1 in the template,
-  option 5 in nursing-calendar and equilluxLLC. Option 4 (decision A2.4) is carried out as part of B2.
+- The follow-up tasks (A3) are child issues: options 1 and 5 (release-age delay) in the template, and option 5 in
+  nursing-calendar and equilluxLLC. Option 4 (decision A2.4) is carried out as part of B2.
 - On GitHub Free, C4 runs as a workflow that GitHub does not enforce (amended 2026-12-23, see C4 above). Until that
   workflow exists, a human merges routine updates.
 
@@ -302,5 +313,4 @@ not checked.
 - the plugin or `wrangler` stops depending on `miniflare` (options 2 and 5 change); or
 - two or more apps need to share Worker code (option 4 package becomes viable); or
 - a dev-scope alert stays open for more than seven days, the plan supports custom rules, and triage cost exceeds fix cost (option 3 rule); or
-- the owner states a view on options 1, 2 and 5, at which point their status moves to Accepted or Rejected; or
 - a repository moves off GitHub Free, so required checks and GitHub's own auto-merge can replace the C4 workflow.

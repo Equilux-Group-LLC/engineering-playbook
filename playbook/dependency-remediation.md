@@ -2,7 +2,7 @@
 
 **Status: in use; last checked against the repositories on 2026-12-23** (epic
 [#28](https://github.com/Equilux-Group-LLC/engineering-playbook/issues/28), task B4). Parts marked **Not built yet**
-wait for tasks C3, C4 and D1 to D4. Until those ship, follow the manual steps given here.
+wait for tasks C3, C4, D1 to D4 and ADR-0003 option 1. Until those ship, follow the manual steps given here.
 
 This is the procedure for a Dependabot alert or update in a repository that follows the testing harness
 playbook. Part 4 of the [testing harness playbook](testing-harness-playbook.md) holds the two short rules
@@ -62,8 +62,8 @@ Rules of thumb:
 - **Never dismiss an alert because it is dev tooling.** The owner decided against an auto-dismiss rule (ADR-0003,
   A2.3). Fix it like any other.
 
-ADR-0003 option 1 proposes taking `drizzle-kit` out of `Edge/` installs, which would remove the override above. The
-owner has not decided it, so the override stays.
+The owner accepted ADR-0003 option 1 on 2026-12-23: `drizzle-kit` comes out of `Edge/` installs, which removes the
+override above. **Not built yet**, so the override stays until that change merges in the template.
 
 ## 2. The floor test (IOS-SEC-104)
 
