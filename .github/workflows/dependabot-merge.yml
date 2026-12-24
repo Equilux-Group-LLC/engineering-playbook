@@ -1,0 +1,127 @@
+name: Dependabot merge (reusable)
+
+# Merges a routine Dependabot pull request once its checks are green (epic #28, task C4). GitHub Free has no required
+# checks or auto-merge on private repositories, so this workflow applies the rules itself: scripts/dependabot-merge.sh
+# has them, and leaves everything it is not certain about to a person. Off unless the caller passes a mode.
+#
+# Call it from a workflow_run trigger that lists every pull request workflow, so the last one to finish decides.
+# `name:` values, not file names. The caller must be on the default branch before GitHub runs it:
+#
+#   on:
+#     workflow_run:
+#       workflows: [PR Checks, PR Conformance, PR Issue Link, PR Tests Changed]
+#       types: [completed]
+#   permissions: {contents: read, pull-requests: read, checks: read, statuses: read, actions: read}
+#   jobs:
+#     dependabot-merge:
+#       uses: Equilux-Group-LLC/engineering-playbook/.github/workflows/dependabot-merge.yml@v1
+#       with:
+#         mode: ${{ vars.DEPENDABOT_MERGE }}     # repository variable: unset = off, dry-run, merge
+#       secrets:
+#         app-id: ${{ secrets.SYNC_APP_ID }}
+#         app-private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
+#
+# Safety:
+#   - workflow_run, never pull_request_target. It runs the default branch's caller and may use Actions secrets even
+#     though the Dependabot run before it could not. No pull request code is checked out or run here.
+#   - The workflow's own token only reads. The merge signs in as the GitHub App, because a merge by GITHUB_TOKEN
+#     starts no workflows (no template sync, no development deploy). The App token is made only after the decision
+#     is "merge", for this repository only.
+#   - `--match-head-commit` makes GitHub refuse the merge if the branch moved after the decision.
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: "`merge` merges, `dry-run` only reports its decision (needs no secrets). Anything else is off."
+        type: string
+        default: "off"
+      aggregate-check:
+        description: Name of the check that must have succeeded on the head commit, as the pull request shows it.
+        type: string
+        default: verify / PR Checks
+      toolkit-ref:
+        description: Ref of Equilux-Group-LLC/engineering-playbook whose scripts to use. Keep equal to the @ref you call.
+        type: string
+        default: v1
+    secrets:
+      app-id:
+        description: ID of a GitHub App installed on the calling repository with contents and pull requests write.
+        required: false
+      app-private-key:
+        description: That App's private key.
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  statuses: read
+  actions: read
+
+# One decision at a time per commit. GitHub may drop an older waiting run; the newest one sees the latest checks.
+concurrency:
+  group: dependabot-merge-${{ github.event.workflow_run.head_sha || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: Merge a routine Dependabot update
+    # The branch name only saves runner minutes on other pull requests; the script checks the real author.
+    if: >-
+      (inputs.mode == 'dry-run' || inputs.mode == 'merge') &&
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out harness toolkit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: Equilux-Group-LLC/engineering-playbook
+          ref: ${{ inputs.toolkit-ref }}
+          path: .harness-toolkit
+          sparse-checkout: scripts/dependabot-merge.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          AGGREGATE_CHECK: ${{ inputs.aggregate-check }}
+        run: bash .harness-toolkit/scripts/dependabot-merge.sh
+
+      - name: Check that the App's secrets are here
+        if: inputs.mode == 'merge' && steps.decide.outputs.decision == 'merge'
+        env:
+          PRESENT: ${{ secrets.app-id != '' && secrets.app-private-key != '' }}
+        run: |
+          [ "$PRESENT" = true ] || { echo "::error::The GitHub App's ID or private key is empty: add both as Actions secrets of this repository and pass them in the caller"; exit 1; }
+
+      # v3.4.0, the version the template's sync uses. Without owner or repositories it covers this repository only.
+      - name: Make the App token
+        id: app-token
+        if: inputs.mode == 'merge' && steps.decide.outputs.decision == 'merge'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.app-id }}
+          private-key: ${{ secrets.app-private-key }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Merge
+        if: inputs.mode == 'merge' && steps.decide.outputs.decision == 'merge'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          NUMBER: ${{ steps.decide.outputs.number }}
+        run: |
+          gh pr merge "$NUMBER" --repo "$REPO" --merge --match-head-commit "$HEAD_SHA"
+          echo "Merged pull request $NUMBER at $HEAD_SHA." >> "$GITHUB_STEP_SUMMARY"

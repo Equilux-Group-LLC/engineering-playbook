@@ -744,6 +744,159 @@ out="$(cd "$root" && HARNESS_TOOLKIT="$root" bash "$cg/scripts/coverage-gates" 2
 cglcov 1 1 3
 expect_status "coverage-gates: template wrapper passes a covered diff" 0 env HARNESS_TOOLKIT="$root" bash "$cg/scripts/coverage-gates"
 
+# ---- dependabot-merge.sh ----
+# A fake gh serves three JSON fixtures; each case changes one thing in an otherwise mergeable pull request.
+dm="$work/dm"; mkdir -p "$dm/bin"; dmsha=1111111111111111111111111111111111111111
+cat > "$dm/bin/gh" <<'GH'
+#!/usr/bin/env bash
+case "$*" in
+  "api repos/example/app/commits/$HEAD_SHA/pulls") cat "$DM/pulls.json" ;;
+  "api repos/example/app/commits/$HEAD_SHA") cat "$DM/commit.json" ;;
+  "pr view 7 --repo example/app --json "*) cat "$DM/view.json" ;;
+  *) echo "fake gh: unexpected call: $*" >&2; exit 1 ;;
+esac
+GH
+chmod +x "$dm/bin/gh"
+dm_block() { # dm_block <name[=update-type]>...   Dependabot's machine-readable list
+  local d; printf '\n---\nupdated-dependencies:\n'
+  for d in "$@"; do
+    printf -- '- dependency-name: "%s"\n  dependency-version: 9.9.9\n  dependency-type: direct:production\n' "${d%%=*}"
+    [[ "$d" == *=* ]] && printf '  update-type: version-update:semver-%s\n' "${d#*=}"
+  done
+  printf '...\n\nSigned-off-by: dependabot[bot] <support@github.com>'
+}
+dm_one() { # dm_one <name> <from> <to> [update-type]   the commit message of a single update
+  printf 'Bump %s from %s to %s in /Edge\n\nBumps [%s](https://example.com/x) from %s to %s.\n' "$1" "$2" "$3" "$1" "$2" "$3"
+  dm_block "$1${4:+=$4}"
+}
+dm_reset() {
+  jq -n --arg s "$dmsha" '[{number: 7, state: "open", draft: false, user: {login: "dependabot[bot]"}, base: {ref: "main"},
+    head: {sha: $s, ref: "dependabot/npm_and_yarn/Edge/x", repo: {full_name: "example/app"}}}]' > "$dm/pulls.json"
+  jq -n --arg s "$dmsha" 'def run($w; $n; $c; $t): {__typename: "CheckRun", workflowName: $w, name: $n, status: "COMPLETED",
+      conclusion: $c, startedAt: "2026-01-01T00:0\($t):00Z"};
+    {headRefOid: $s, mergeable: "MERGEABLE", changedFiles: 2, commits: [{oid: $s}],
+     files: [{path: "Edge/package.json"}, {path: "Edge/pnpm-lock.yaml"}],
+     statusCheckRollup: [run("PR Tests Changed"; "tests-changed / T"; "CANCELLED"; 1), run("PR Tests Changed"; "tests-changed / T"; "SUCCESS"; 2),
+       run("PR Review"; "review"; "SKIPPED"; 1), run("PR Checks"; "secrets / S"; "SUCCESS"; 1),
+       run("PR Checks"; "verify / PR Checks"; "SUCCESS"; 3)]}' > "$dm/view.json"
+  dm_msg "$(dm_one hono 4.1.2 4.1.3 patch)"
+}
+dm_msg() { jq -n --arg m "$1" '{author: {login: "dependabot[bot]"}, commit: {message: $m, verification: {verified: true}}}' > "$dm/commit.json"; }
+dm_set() { jq "$2" "$dm/$1.json" > "$dm/tmp" && mv "$dm/tmp" "$dm/$1.json"; } # dm_set <fixture> <jq filter>
+dm_run() { env PATH="$dm/bin:$PATH" DM="$dm" REPO=example/app HEAD_SHA="$dmsha" DEFAULT_BRANCH=main GITHUB_OUTPUT="$dm/out" bash "$root/scripts/dependabot-merge.sh"; }
+dm_is() { # dm_is <name> <merge|leave> [text the reason must contain]; resets the fixtures afterwards
+  local out st; : > "$dm/out"; out="$(dm_run 2>&1)"; st=$?
+  if [[ "$st" == 0 && "$(grep '^decision=' "$dm/out")" == "decision=$2" && "$out" == *"${3:-}"* ]]; then ok "dependabot-merge: $1"
+  else bad "dependabot-merge: $1" "exit $st, $(tr '\n' ' ' < "$dm/out"): $out"; fi
+  dm_reset
+}
+dm_err() { # dm_err <name>: an error exits 1 and decides nothing
+  local out st; : > "$dm/out"; out="$(dm_run 2>&1)"; st=$?
+  if [[ "$st" == 1 && ! -s "$dm/out" && "$out" == *"dependabot-merge:"* ]]; then ok "dependabot-merge: $1"; else bad "dependabot-merge: $1" "exit $st: $out"; fi
+  dm_reset
+}
+dm_up() { dm_msg "$(dm_one "$2" "$3" "$4" "${5:-}")"; dm_is "$1" "$6" "${7:-}"; } # one update: name pkg from to type want reason
+dm_reset
+
+dm_up "a patch merges, past a superseded cancelled run and a skipped review" hono 4.1.2 4.1.3 patch merge "hono 4.1.2 -> 4.1.3 (patch)"
+dm_run >/dev/null; [[ "$(tail -1 "$dm/out")" == "number=7" ]] && ok "dependabot-merge: names the pull request to merge" || bad "dependabot-merge: names the pull request to merge" "$(cat "$dm/out")"
+dm_up "a minor merges" hono 4.1.2 4.2.0 minor merge "(minor)"
+dm_up "date-like versions compare as numbers" @cloudflare/workers-types 5.20261214.1 5.20261217.1 minor merge "(minor)"
+dm_up "an indirect update without an update-type is judged by its versions" vite 8.3.4 8.4.4 "" merge "(minor)"
+dm_up "a major is left" hono 4.1.2 5.0.0 major leave "(major)"
+dm_up "versions outrank a declared type that is too low" hono 4.1.2 5.0.0 patch leave "(major)"
+dm_up "a declared type outranks versions that look smaller" hono 4.1.2 4.1.3 major leave "declares a major"
+for p in better-auth @better-auth/passkey auth jose; do
+  dm_up "$p patch merges" "$p" 1.7.1 1.7.2 patch merge
+  dm_up "$p minor is left" "$p" 1.7.1 1.8.0 minor leave "patch only"
+done
+dm_up "a package that only resembles an auth one follows the general rule" jose-extras 1.7.1 1.8.0 minor merge
+dm_up "0.x patch merges" tiny 0.4.1 0.4.2 patch merge
+dm_up "0.x minor counts as major" tiny 0.4.1 0.5.0 minor leave "(major)"
+dm_up "0.0.x patch counts as major" tiny 0.0.1 0.0.2 patch leave "(major)"
+dm_up "0.x to 1.0 is a major" tiny 0.9.0 1.0.0 major leave "(major)"
+for v in 4.2 4 4.2.0-beta.1 4.2.0+build latest 4.1.2 4.1.1 "4.1.3;id"; do
+  dm_up "target version '$v' cannot be classified" hono 4.1.2 "$v" patch leave
+done
+dm_msg "$(printf 'Bump the g group\n\nBumps the g group in /Edge with 2 updates: [a](https://example.com) and [b](https://example.com).\n\n\nUpdates `a` from 1.0.0 to 1.0.1\n- [Commits](https://example.com)\n\nUpdates `b` from 2.0.0 to 2.1.0\n'; dm_block a=patch b=minor)"; dm_is "a group of patch and minor merges" merge "b 2.0.0"
+dm_msg "$(printf 'Bump the g group\n\nUpdates `a` from 1.0.0 to 1.0.1\n\nUpdates `b` from 2.0.0 to 3.0.0\n'; dm_block a=patch b=major)"; dm_is "one major leaves the whole group" leave "b 2.0.0 -> 3.0.0 (major)"
+dm_msg "$(printf 'Bump the g group\n\nUpdates `a` from 1.0.0 to 1.1.0\n\nUpdates `jose` from 6.2.0 to 6.3.0\n'; dm_block a=minor jose=minor)"; dm_is "one auth minor leaves the whole group" leave "patch only"
+dm_msg "$(printf 'Bump the g group\n\nUpdates `a` from 1.0.0 to 1.0.1\n'; dm_block a=patch b=major)"; dm_is "a group member without versions is left" leave "do not match"
+dm_msg "$(printf 'Bump the g group\n\nUpdates `a` from 1.0.0 to 1.0.1\n\nUpdates `a` from 1.0.0 to 2.0.0 and more\n'; dm_block a=patch)"; dm_is "an unreadable update line is left" leave "do not match"
+dm_msg "Bump hono from 4.1.2 to 4.1.3"; dm_is "a title alone classifies nothing" leave "do not match"
+dm_msg ""; dm_is "an empty commit message is left" leave
+
+dm_set pulls '.[0].user.login = "octocat"'; dm_is "another author is left" leave "not dependabot"
+dm_set pulls '.[0].user.login = "dependabot"'; dm_is "a login like Dependabot's is left" leave "not dependabot"
+dm_set commit '.author.login = "octocat"'; dm_is "a commit by someone else is left" leave "commit"
+dm_set commit '.author = null'; dm_is "a commit by an unknown author is left" leave "commit"
+dm_set commit '.commit.verification.verified = false'; dm_is "an unverified commit is left" leave "commit"
+dm_set view '.commits += [{oid: "2"}]'; dm_is "a second commit on the branch is left" leave "one commit"
+dm_set pulls '.[0].head.repo.full_name = "octocat/app"'; dm_is "a fork is left" leave "fork"
+dm_set pulls '.[0].head.repo = null'; dm_is "a deleted fork is left" leave "fork"
+dm_set pulls '.[0].draft = true'; dm_is "a draft is left" leave "draft"
+dm_set pulls '.[0].base.ref = "release"'; dm_is "another base branch is left" leave "main"
+dm_set view '.mergeable = "CONFLICTING"'; dm_is "a conflicting pull request is left" leave "conflict"
+dm_set view '.files[0].path = ".github/workflows/x.yml"'; dm_is "a change under .github/ is left" leave ".github/"
+dm_set view '.changedFiles = 101'; dm_is "a file list that is cut short is left" leave "file list"
+dm_set pulls '.[0].head.sha = "2222222222222222222222222222222222222222"'; dm_is "a head that moved before the read is left" leave "no longer the head"
+dm_set view '.headRefOid = "2222222222222222222222222222222222222222"'; dm_is "a head that moved between the reads is left" leave "no longer the head"
+dm_set pulls '.[0].state = "closed"'; dm_is "a closed pull request is left" leave "no longer the head"
+dm_set pulls '[]'; dm_is "a commit without a pull request is left" leave "no longer the head"
+dm_set pulls '. + .'; dm_is "a commit heading two pull requests is left" leave "more than one"
+
+dm_agg='.statusCheckRollup[-1]'
+for c in FAILURE CANCELLED SKIPPED NEUTRAL TIMED_OUT ACTION_REQUIRED STALE; do
+  dm_set view "$dm_agg.conclusion = \"$c\""; dm_is "aggregate check $c is left" leave "verify / PR Checks"
+done
+for s in QUEUED IN_PROGRESS; do
+  dm_set view "$dm_agg |= (.status = \"$s\" | .conclusion = \"\")"; dm_is "aggregate check $s is left" leave "not finished"
+done
+dm_set view "del($dm_agg)"; dm_is "a missing aggregate check is left" leave "did not run"
+dm_set view '.statusCheckRollup = null'; dm_is "no checks at all is left" leave "did not run"
+dm_set view "$dm_agg.workflowName = \"\""; dm_is "an aggregate check not made by a workflow is left" leave "did not run"
+dm_set view ".statusCheckRollup += [$dm_agg | .startedAt = \"2026-01-01T00:09:00Z\" | .conclusion = \"FAILURE\"]"; dm_is "a red re-run outranks an earlier green" leave "FAILURE"
+dm_set view ".statusCheckRollup += [$dm_agg | .conclusion = \"FAILURE\" | .startedAt = \"2026-01-01T00:00:00Z\"]"; dm_is "a green re-run outranks an earlier red" merge
+dm_set view ".statusCheckRollup += [$dm_agg | .conclusion = \"FAILURE\"]"; dm_is "red and green that started together is left" leave "FAILURE"
+dm_set view ".statusCheckRollup += [$dm_agg | .status = \"QUEUED\" | .conclusion = \"\" | .startedAt = \"0001-01-01T00:00:00Z\"]"; dm_is "a queued re-run is not hidden by an earlier green" leave "not finished"
+dm_set view '.statusCheckRollup[3].conclusion = "FAILURE"'; dm_is "another red check is left" leave "secrets / S"
+dm_set view '.statusCheckRollup[1].conclusion = "CANCELLED"'; dm_is "another check whose latest run was cancelled is left" leave "tests-changed / T"
+dm_set view '.statusCheckRollup[0] |= (.workflowName = "Other" | .conclusion = "FAILURE")'; dm_is "the same check name in another workflow does not hide a failure" leave "FAILURE"
+dm_set view '.statusCheckRollup += [{__typename: "StatusContext", context: "ci/x", state: "SUCCESS"}]'; dm_is "a green commit status is fine" merge
+for s in FAILURE ERROR PENDING; do
+  dm_set view ".statusCheckRollup += [{__typename: \"StatusContext\", context: \"ci/x\", state: \"$s\"}]"; dm_is "commit status $s is left" leave "ci/x"
+done
+echo 'not json' > "$dm/view.json"; dm_err "an unreadable answer is an error, not a merge"
+rm "$dm/commit.json"; dm_err "a failed read is an error, not a merge"
+dmsha='x/../y'; dm_err "a head SHA that is not one is refused"; dmsha=1111111111111111111111111111111111111111
+
+dm_wf='import sys, yaml
+text = open(sys.argv[1]).read(); wf = yaml.safe_load(text)
+on = wf[True]; assert list(on) == ["workflow_call"], on
+assert on["workflow_call"]["inputs"]["mode"]["default"] == "off"
+assert all(v == "read" for v in wf["permissions"].values()), wf["permissions"]
+job, = wf["jobs"].values(); assert "permissions" not in job
+cond = " ".join(job["if"].split())
+for part in ("(inputs.mode == \x27dry-run\x27 || inputs.mode == \x27merge\x27)", "github.event_name == \x27workflow_run\x27",
+             "github.event.workflow_run.head_repository.full_name == github.repository"):
+    assert part in cond, part
+steps = job["steps"]
+for s in steps:
+    assert "${{" not in s.get("run", ""), "expression inside a script: " + s["name"]
+    if "checkout" in s.get("uses", ""):
+        assert s["with"]["repository"] == "Equilux-Group-LLC/engineering-playbook" and s["with"]["persist-credentials"] is False
+names = [s["name"] for s in steps]
+for s in steps[names.index("Decide") + 1:]:
+    assert s["if"] == "inputs.mode == \x27merge\x27 && steps.decide.outputs.decision == \x27merge\x27", s["name"]
+token = next(s for s in steps if s.get("id") == "app-token")["with"]
+assert {k: v for k, v in token.items() if k.startswith("permission-")} == {"permission-contents": "write", "permission-pull-requests": "write"}
+assert "owner" not in token and "repositories" not in token, "the token must reach this repository only"
+last = steps[-1]; assert last["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
+assert "--match-head-commit \"$HEAD_SHA\"" in last["run"] and "--admin" not in last["run"]'
+python3 -c "$dm_wf" "$root/.github/workflows/dependabot-merge.yml" 2>"$work/dmwf.log" \
+  && ok "dependabot-merge: workflow is off by default, read-only until it merges, and never checks out the PR" \
+  || bad "dependabot-merge: workflow is off by default, read-only until it merges, and never checks out the PR" "$(tail -1 "$work/dmwf.log")"
+
 # ---- python ----
 if python3 -m unittest discover -s "$root/test" -p 'test_*.py' -q 2>"$work/py.log"; then ok "python unit tests"; else bad "python unit tests" "$(tail -20 "$work/py.log")"; fi
 

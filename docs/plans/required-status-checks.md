@@ -242,11 +242,15 @@ Policy: until the owner says otherwise, all code work and related platforms depe
   reads, even though GitHub cannot enforce it.
 - **Convention in place of enforcement:** merge only when the aggregate (or `gh pr checks`) is green. The owner
   already merges every PR by hand, so this holds in practice.
-- **C4 without GitHub auto-merge** (approved by the owner on 2026-12-06, not built yet). Native auto-merge needs a
-  branch rule on private repos, so it is unavailable. A free substitute is a workflow that runs on completion of the PR workflow, confirms the aggregate check
-  succeeded on the PR head SHA, and merges patch/minor Dependabot PRs itself with `gh pr merge`. Merging through the
-  API needs no branch rule. Caveats for the C4 design: it needs `pull-requests: write` and `contents: write`; merges
-  made with `GITHUB_TOKEN` do not start further workflows (so deploy must not hang off a push trigger it created
-  that way); it must re-check the SHA at merge time (`--match-head-commit`); and without an enforced rule a bug in it
-  can merge a red PR, so keep it narrow (Dependabot author, allowed update types, aggregate green) and add a test.
+- **C4 without GitHub auto-merge** (approved by the owner on 2026-12-06; built, not switched on in any repository yet).
+  Native auto-merge needs a branch rule on private repos, so it is unavailable. Merging through the API needs no branch
+  rule, so `.github/workflows/dependabot-merge.yml` does it, with its rules in `scripts/dependabot-merge.sh`:
+  - It starts on `workflow_run`, after each pull request workflow completes, and never checks out pull request code.
+  - It merges only a Dependabot PR of an allowed update type whose `verify / PR Checks` succeeded on the head SHA, with no
+    other check red or unfinished, and passes that SHA to `gh pr merge --match-head-commit`.
+  - The merge uses the template sync's GitHub App (`contents` and `pull-requests` write), because a merge made with
+    `GITHUB_TOKEN` starts no workflows. PRs that change `.github/` stay with a person, so it asks for no
+    `workflows` permission.
+  - It is off until a repository sets the variable `DEPENDABOT_MERGE`; `dry-run` only reports.
+  - GitHub enforces none of this: a bug in it can merge a red PR. Keep it narrow and its tests complete.
 - **Revisit** when a paid plan is acceptable: then apply sections 4 to 7.

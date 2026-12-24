@@ -2,7 +2,8 @@
 
 **Status: in use; last checked against the repositories on 2026-12-23** (epic
 [#28](https://github.com/Equilux-Group-LLC/engineering-playbook/issues/28), task B4). Parts marked **Not built yet**
-wait for tasks C3, C4, D1 to D4 and ADR-0003 option 1. Until those ship, follow the manual steps given here.
+wait for tasks C3, D1 to D4 and ADR-0003 option 1; C4 is built but not switched on anywhere (section 5). Until
+those ship, follow the manual steps given here.
 
 This is the procedure for a Dependabot alert or update in a repository that follows the testing harness
 playbook. Part 4 of the [testing harness playbook](testing-harness-playbook.md) holds the two short rules
@@ -228,15 +229,25 @@ Per-PR checklist, for the author or the agent:
   exempt from the issue-link check since playbook 1.7.1).
 - [ ] `mise run verify` result reported as it was.
 
-**Who merges.** Today a person merges every PR, once `PR Checks` is green. **Not built yet (C4):** a workflow that
-merges Dependabot PRs when `PR Checks` is green. The owner approved these limits (ADR-0003, C4):
+**Who merges.** Today a person merges every PR, once `PR Checks` is green. **Built, but not switched on in any
+repository yet (C4):** `dependabot-merge.yml`, a shared workflow that merges Dependabot PRs within the limits the owner
+approved (ADR-0003, C4):
 
 | Update | Merged by |
 | --- | --- |
 | Patch or minor, any package except auth | the workflow |
 | Patch of `better-auth`, `@better-auth/*`, `auth` or `jose` | the workflow |
 | Minor of those auth packages | a person |
-| Any major | a person |
+| Any major, or anything the workflow cannot classify | a person |
+
+A `0.x` minor and any `0.0.x` change count as major, and the strictest package in a group decides for the whole PR. The
+workflow also leaves to a person a PR that changes `.github/`, has a commit by anyone but Dependabot, conflicts, or has
+any check that is red or unfinished on its newest commit. Its run summary gives the reasons.
+
+Per repository, it needs a caller workflow (example at the top of `dependabot-merge.yml`) and the repository variable
+`DEPENDABOT_MERGE`: `dry-run` only reports, `merge` merges, unset or anything else is off. `merge` also needs the GitHub
+App installed on that repository and its two secrets. It acts when a PR's checks finish, so for a PR that was already
+green, re-run one of its checks. To stop it, delete the variable.
 
 ## 6. Stale or infrastructure failures versus real ones
 
