@@ -2,7 +2,7 @@
 
 **Status: in use; last checked against the repositories on 2026-12-23** (epic
 [#28](https://github.com/Equilux-Group-LLC/engineering-playbook/issues/28), task B4). Parts marked **Not built yet**
-wait for tasks C3, D1 to D4 and ADR-0003 option 1; C4 is built but not switched on anywhere (section 5). Until
+wait for tasks C3, D2 to D4 and ADR-0003 option 1; C4 is built but not switched on anywhere (section 5). Until
 those ship, follow the manual steps given here.
 
 This is the procedure for a Dependabot alert or update in a repository that follows the testing harness
@@ -293,9 +293,9 @@ A merged fix is not live until the Worker is deployed, and nothing deploys it fo
 A failed smoke test does **not** roll back. The job summary prints the rollback commands for the code and the database.
 Read-only smoke checks: `mise run smoke:development` and `mise run smoke:production`.
 
-**Not built yet:** a preview for each PR (D1), automatic deploys to development on merge (D2), a production deploy that
-refuses a commit not already verified in development (D3), and the local command `mise run deps:fix` (D4). Document
-each one here when it ships; do not invent commands before then.
+**Not built yet:** automatic deploys to development on merge (D2), a production deploy that refuses a commit not already
+verified in development (D3), and the local command `mise run deps:fix` (D4). Document each one here when it ships; do
+not invent commands before then. A preview for each PR (D1) was dropped on 2026-12-23: development covers it.
 
 ## 8. Reusable prompt
 

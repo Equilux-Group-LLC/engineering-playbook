@@ -1,6 +1,7 @@
 # Plan: required status checks on the default branch (epic #28, task C2)
 
-**Status:** Plan only. Nothing in this document has been applied. Every write below needs the owner's explicit
+**Status:** Dropped by the owner on 2026-12-23: not possible on GitHub Free, so C2 is no longer tracked. The plan is
+kept in case the GitHub plan changes. Nothing in this document has been applied. Every write below needs the owner's explicit
 approval, per repository.
 **Decision D1 (2026-12-06): stay on the GitHub Free tier.** Sections 4 to 7 therefore stay *dormant*: they apply only
 if the plan changes. Section 9 is the plan that works on Free, and it replaces what the table in section 1 says about
