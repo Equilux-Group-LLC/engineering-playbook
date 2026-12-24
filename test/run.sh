@@ -897,6 +897,45 @@ python3 -c "$dm_wf" "$root/.github/workflows/dependabot-merge.yml" 2>"$work/dmwf
   && ok "dependabot-merge: workflow is off by default, read-only until it merges, and never checks out the PR" \
   || bad "dependabot-merge: workflow is off by default, read-only until it merges, and never checks out the PR" "$(tail -1 "$work/dmwf.log")"
 
+# ---- quick-checks.yml ----
+# One job instead of four, because a private repository pays a whole minute per job. Each step must stay identical
+# to the workflow it comes from, a failure must not hide the later checks, and the tools a pull request picks in its
+# own mise.toml may only be installed after the checks they could otherwise tamper with.
+qc_wf='import sys, yaml
+root = sys.argv[1] + "/.github/workflows/"
+load = lambda name: yaml.safe_load(open(root + name))
+wf = load("quick-checks.yml"); on = wf[True]
+assert list(on) == ["workflow_call"], on
+assert wf["permissions"] == {"contents": "read"}, wf["permissions"]
+job, = wf["jobs"].values(); assert "permissions" not in job and "if" not in job
+steps = job["steps"]; names = [s.get("name") for s in steps]
+by = {s.get("name"): s for s in steps}
+pairs = [("secret-scan.yml", "Install gitleaks", "Install gitleaks"), ("secret-scan.yml", "Scan", "Secret scan"),
+         ("issue-link.yml", "Check", "Issue link"), ("tests-changed.yml", "Check", "Tests changed"),
+         ("conformance.yml", "Fetch the template at template_ref (optional)", "Fetch the template at template_ref (optional)"),
+         ("conformance.yml", "Set up tools (mise)", "Set up tools (mise)"), ("conformance.yml", "Check conformance", "Conformance")]
+for source, theirs, ours in pairs:
+    src, = load(source)["jobs"].values()
+    a = next(s for s in src["steps"] if s.get("name") == theirs); b = by[ours]
+    for key in ("run", "env", "uses", "with"):
+        assert a.get(key) == b.get(key), "%s: %s differs from %s" % (ours, key, source)
+for source in ("secret-scan.yml", "issue-link.yml", "tests-changed.yml", "conformance.yml"):
+    for name, spec in load(source)[True]["workflow_call"].get("inputs", {}).items():
+        mine = on["workflow_call"]["inputs"].get(name)
+        assert mine and mine.get("default") == spec.get("default"), "input %s of %s" % (name, source)
+pr = "github.event_name == \x27pull_request\x27"
+for name in ("Install gitleaks", "Secret scan", "Issue link", "Tests changed"):
+    assert by[name]["if"] == "!cancelled() && " + pr, name
+for name in ("Fetch the template at template_ref (optional)", "Conformance"):
+    assert by[name]["if"] == "!cancelled()", name
+assert by["Set up tools (mise)"]["if"].startswith("!cancelled() && hashFiles("), by["Set up tools (mise)"]["if"]
+mise = names.index("Set up tools (mise)")
+assert all(names.index(n) < mise for n in ("Secret scan", "Issue link", "Tests changed"))
+assert not any("continue-on-error" in s for s in steps)
+co = steps[0]; assert "checkout" in co["uses"] and co["with"] == {"fetch-depth": 0, "persist-credentials": False}, co'
+if python3 -c "$qc_wf" "$root" 2>"$work/qcwf.log"; then ok "quick-checks: same steps as the single checks, none hidden by a failure, PR-chosen tools last"
+else bad "quick-checks: same steps as the single checks, none hidden by a failure, PR-chosen tools last" "$(tail -1 "$work/qcwf.log")"; fi
+
 # ---- python ----
 if python3 -m unittest discover -s "$root/test" -p 'test_*.py' -q 2>"$work/py.log"; then ok "python unit tests"; else bad "python unit tests" "$(tail -20 "$work/py.log")"; fi
 

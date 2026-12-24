@@ -615,7 +615,17 @@ without `template` in `.equilux.yml`, the report is skipped with a note and noth
 | `verify.yml` | `verify`, `coverage` | `verify-command` (default `verify`), `setup-command`, `coverage-report`, `changed-line-coverage` (default 80), `toolkit-ref`, `runs-on` (JSON, default `'"ubuntu-latest"'`; for example `'["self-hosted","macOS","ARM64","ios"]'`), `docs-pattern` (default `^(docs/|.*\.md$)`), `docs-exclude-pattern`, `skip-drafts` (default `false`) |
 | `tests-changed.yml` | `tests-changed` | `source-pattern`, `test-pattern`, `opt-out-label` (default `no-test-needed`) |
 | `issue-link.yml` | `issue-link` | `toolkit-ref` |
+| `conformance.yml` | `conformance` | `toolkit-ref`; optional secret `template-token` |
+| `quick-checks.yml` | `secrets`, `issue-link`, `tests-changed` and `conformance` in one job | the inputs and secret of those four |
 | `ai-review.yml` | `review` | `rules-file` (default `AGENTS.md`), `profile` (`base`, `web` or `ios`; default `base`) appends `profiles/<profile>/review-rubric.md`, `toolkit-ref`; secret `CLAUDE_CODE_OAUTH_TOKEN` |
+
+**Private repositories: use `quick-checks.yml` instead of the four single workflows.** GitHub bills a private
+repository a whole minute for every job, however short, and the Free plan stops all GitHub-hosted jobs once the
+month's 2,000 minutes are used. Those four checks take seconds each, so one job costs one minute per push instead of
+four. Every check still runs when another fails, and the log names each one. Call it from its own workflow, with the
+types `opened, synchronize, reopened, edited, labeled, unlabeled`, so editing a description does not re-run `verify`;
+remove the callers of the single workflows in the same pull request. Update everything that names them: required checks
+in a ruleset, and the `workflows:` list of a `dependabot-merge.yml` caller. Public repositories pay nothing either way.
 
 `verify.yml` installs the toolchain from `mise.toml` / `.tool-versions` when present (any language), and
 otherwise detects Node, Python and Go. Coverage gates read LCOV or Cobertura reports. The total-coverage
