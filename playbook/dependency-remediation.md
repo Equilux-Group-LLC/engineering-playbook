@@ -1,9 +1,8 @@
 # Dependency remediation runbook
 
-**Status: in use; last checked against the repositories on 2026-12-23** (epic
+**Status: in use; last checked against the repositories on 2026-12-24** (epic
 [#28](https://github.com/Equilux-Group-LLC/engineering-playbook/issues/28), task B4). Parts marked **Not built yet**
-wait for tasks C3, D2 to D4 and ADR-0003 option 1; C4 is built but not switched on anywhere (section 5). Until
-those ship, follow the manual steps given here.
+wait for tasks C3, D3, D4 and ADR-0003 option 1. Until those ship, follow the manual steps given here.
 
 This is the procedure for a Dependabot alert or update in a repository that follows the testing harness
 playbook. Part 4 of the [testing harness playbook](testing-harness-playbook.md) holds the two short rules
@@ -229,9 +228,10 @@ Per-PR checklist, for the author or the agent:
   exempt from the issue-link check since playbook 1.7.1).
 - [ ] `mise run verify` result reported as it was.
 
-**Who merges.** Today a person merges every PR, once `PR Checks` is green. **Built, but not switched on in any
-repository yet (C4):** `dependabot-merge.yml`, a shared workflow that merges Dependabot PRs within the limits the owner
-approved (ADR-0003, C4):
+**Who merges.** In `ios-app-template`, routine Dependabot PRs merge by themselves (C4, on since 2026-12-24): the shared
+workflow `dependabot-merge.yml` merges them once every check is green, within the limits the owner approved (ADR-0003,
+C4). A person merges everything else, once `PR Checks` is green: every other PR in the template, and every PR in the
+apps, sync PRs included.
 
 | Update | Merged by |
 | --- | --- |
@@ -245,9 +245,14 @@ workflow also leaves to a person a PR that changes `.github/`, has a commit by a
 any check that is red or unfinished on its newest commit. Its run summary gives the reasons.
 
 Per repository, it needs a caller workflow (example at the top of `dependabot-merge.yml`) and the repository variable
-`DEPENDABOT_MERGE`: `dry-run` only reports, `merge` merges, unset or anything else is off. `merge` also needs the GitHub
-App installed on that repository and its two secrets. It acts when a PR's checks finish, so for a PR that was already
-green, re-run one of its checks. To stop it, delete the variable.
+`DEPENDABOT_MERGE`: `dry-run` only reports, `merge` merges, unset or anything else is off. `merge` also needs the
+GitHub App installed on that repository and its two secrets. To stop it, delete the variable. Leave it off in the
+apps: merging an update there before the template has it lets the next sync undo it
+([setup](https://github.com/Equilux-Group-LLC/ios-app-template/blob/main/docs/ci.md#automatic-dependabot-merges)).
+
+It acts when a PR's checks finish. For a PR that was already green, re-run its `PR Checks`; that also works when
+Dependabot does not answer `@dependabot rebase`. First make sure `main` has no newer change that those checks should
+have tested, because a re-run tests the same merge commit as before.
 
 ## 6. Stale or infrastructure failures versus real ones
 
@@ -273,29 +278,39 @@ the job log names each failing test.
 
 **Read `PR Checks`.** The job `verify / PR Checks` is green only when every `verify` job the change needed passed. An
 `Edge/`-only PR runs the Edge job on GitHub's Linux runners and skips the Mac mini, so a skipped `Verify` job is normal
-there. A sync PR also changes files outside `Edge/`, so it runs the full `verify`. The other checks (secrets,
-conformance, issue-link, tests-changed, review) are separate; read them too. `equilluxLLC` and `nursing-calendar` do
-not have this job yet.
+there. A sync PR also changes files outside `Edge/`, so it runs the full `verify`. The other checks are separate; read
+them too: `quick / Quick checks` (secrets, issue link, tests changed and structure in one job; its log shows which
+step failed) and the review. `secret-agent-man` still runs those four as separate jobs until its sync PR merges.
+`equilluxLLC` and `nursing-calendar` do not have `PR Checks` yet.
 
 **Nothing blocks a red merge in the private repositories.** GitHub Free has no required checks there
 ([plan](../docs/plans/required-status-checks.md)). Merge only on green.
 
 ## 7. Deploy after the fix
 
-A merged fix is not live until the Worker is deployed, and nothing deploys it for you. In the template family, run the
-"Deploy Worker" workflow by hand:
+A merged fix is not live until the Worker is deployed. Development can deploy itself; production never does.
 
-1. Choose `development`. It typechecks and tests the Worker, records a D1 Time Travel bookmark, applies the
-   migrations, deploys, and runs the smoke test against the deployed commit.
-2. When that is green, ask the owner to approve production, then choose `production`. It deploys only from `main`.
-   **No reviewer gate stops it**: GitHub Free has none for private repositories, so an agent must ask first.
+1. **Development.** In an app whose `.equilux.yml` says `auto_deploy: development` (today only `caregiverApp`), a
+   merge to `main` that changes the Worker starts "Deploy Worker (development)" by itself (D2, [setup and what starts
+   it](https://github.com/Equilux-Group-LLC/ios-app-template/blob/main/docs/ci.md#automatic-development-deploys)). In
+   any other app that has a Worker, run "Deploy Worker" by hand and choose `development`. Both typecheck and test the
+   Worker, record a D1 Time Travel bookmark, apply the migrations, deploy, and run the smoke test against the deployed
+   commit.
+2. **Check it before production.** The merged commit must have a green `deploy/development` status, which the
+   automatic run sets only after the smoke test passed. After a run by hand, read that run instead. "Smoke test
+   refused" with HTTP 403 is not a failed deploy: Cloudflare refused GitHub's runner, so nothing is proven yet. The
+   automatic run then repeats the smoke test from the Mac mini, which must be on. After a run by hand, run `mise run
+   smoke:development` on your Mac.
+3. **Production.** Ask the owner to approve it, then run "Deploy Worker" by hand and choose `production`. It deploys
+   only from `main`. **No reviewer gate stops it**: GitHub Free has none for private repositories, so an agent must
+   ask first.
 
 A failed smoke test does **not** roll back. The job summary prints the rollback commands for the code and the database.
 Read-only smoke checks: `mise run smoke:development` and `mise run smoke:production`.
 
-**Not built yet:** automatic deploys to development on merge (D2), a production deploy that refuses a commit not already
-verified in development (D3), and the local command `mise run deps:fix` (D4). Document each one here when it ships; do
-not invent commands before then. A preview for each PR (D1) was dropped on 2026-12-23: development covers it.
+**Not built yet:** a production deploy that refuses a commit not already verified in development (D3), and the local
+command `mise run deps:fix` (D4). Document each one here when it ships; do not invent commands before then. A preview
+for each PR (D1) was dropped on 2026-12-23: development covers it.
 
 ## 8. Reusable prompt
 
