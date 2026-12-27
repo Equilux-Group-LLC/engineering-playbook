@@ -609,6 +609,17 @@ python3 -c "$review_perms" "$air" callee 2>"$work/perms.log" \
   && ok "ai-review: review job can read CI state, no extra writes" || bad "ai-review: review job can read CI state, no extra writes" "$(tail -1 "$work/perms.log")"
 python3 -c "$review_perms" "$root/templates/workflows/pr-review.yml" caller 2>"$work/perms.log" \
   && ok "templates: pr-review.yml grants the review its CI reads" || bad "templates: pr-review.yml grants the review its CI reads" "$(tail -1 "$work/perms.log")"
+# Issue #62: a person's push to a Dependabot branch is reviewed; Dependabot's own runs have no secrets and are not.
+review_if='import sys, yaml
+text = open(sys.argv[1]).read()
+cond = " ".join(yaml.safe_load(text)["jobs"]["review"]["if"].split())
+assert cond == ("github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository && "
+  "(github.event.pull_request.user.login != \x27dependabot[bot]\x27 || !endsWith(github.actor, \x27[bot]\x27))"), cond
+assert "Dependabot and fork PRs have no access to secrets; they are reviewed once marked ready" not in text, "comment does not match the condition"
+assert "Reviewing update pull requests" in text, "comment must say who reviews the rest"'
+python3 -c "$review_if" "$root/templates/workflows/pr-review.yml" 2>"$work/rif.log" \
+  && ok "templates: pr-review.yml reviews a person's commits on a Dependabot branch, and says who reviews the rest" \
+  || bad "templates: pr-review.yml reviews a person's commits on a Dependabot branch, and says who reviews the rest" "$(tail -1 "$work/rif.log")"
 vw="$root/.github/workflows/verify.yml"
 grep -q "inputs.runs-on) }}" "$vw" && grep -q "default: '\"ubuntu-latest\"'" "$vw" \
   && ok "verify: runs-on input defaults to ubuntu-latest via fromJSON" || bad "verify: runs-on input defaults to ubuntu-latest via fromJSON"
@@ -753,6 +764,9 @@ case "$*" in
   "api repos/example/app/commits/$HEAD_SHA/pulls") cat "$DM/pulls.json" ;;
   "api repos/example/app/commits/$HEAD_SHA") cat "$DM/commit.json" ;;
   "pr view 7 --repo example/app --json "*) cat "$DM/view.json" ;;
+  "api repos/example/app/compare/main...$HEAD_SHA") cat "$DM/compare.json" ;;
+  "api -H Accept: application/vnd.github.raw+json repos/example/app/contents/"*"-lock."*"?ref=$HEAD_SHA") cat "$DM/new.lock" ;;
+  "api -H Accept: application/vnd.github.raw+json repos/example/app/contents/"*"-lock."*"?ref=3333333333333333333333333333333333333333") cat "$DM/old.lock" ;;
   *) echo "fake gh: unexpected call: $*" >&2; exit 1 ;;
 esac
 GH
@@ -769,7 +783,19 @@ dm_one() { # dm_one <name> <from> <to> [update-type]   the commit message of a s
   printf 'Bump %s from %s to %s in /Edge\n\nBumps [%s](https://example.com/x) from %s to %s.\n' "$1" "$2" "$3" "$1" "$2" "$3"
   dm_block "$1${4:+=$4}"
 }
+dm_lock() { # dm_lock <name@version>...   a pnpm lockfile
+  local p; printf "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies: {}\n\npackages:\n"
+  for p in "$@"; do printf "\n  '%s':\n    resolution: {integrity: sha512-AAAA==}\n" "$p"; done
+  printf '\nsnapshots:\n\n  only-a-snapshot@1.0.0: {}\n'
+}
+dm_npm() { # dm_npm <jq filter>   an npm lockfile with one change
+  jq -n '{name: "app", lockfileVersion: 3, packages: {"": {name: "app"},
+    "node_modules/hono": {version: "4.1.2", resolved: "https://registry.npmjs.org/hono/-/hono-4.1.2.tgz", integrity: "sha512-AAAA=="},
+    "node_modules/a/node_modules/@s/b": {version: "1.0.0", resolved: "https://registry.npmjs.org/@s/b/-/b-1.0.0.tgz", integrity: "sha512-AAAA=="}}}' | jq "$1"
+}
 dm_reset() {
+  echo '{"merge_base_commit": {"sha": "3333333333333333333333333333333333333333"}}' > "$dm/compare.json"
+  dm_lock hono@4.1.2 @s/b@1.0.0 > "$dm/old.lock"; dm_lock hono@4.1.3 @s/b@1.0.1 > "$dm/new.lock"
   jq -n --arg s "$dmsha" '[{number: 7, state: "open", draft: false, user: {login: "dependabot[bot]"}, base: {ref: "main"},
     head: {sha: $s, ref: "dependabot/npm_and_yarn/Edge/x", repo: {full_name: "example/app"}}}]' > "$dm/pulls.json"
   jq -n --arg s "$dmsha" 'def run($w; $n; $c; $t): {__typename: "CheckRun", workflowName: $w, name: $n, status: "COMPLETED",
@@ -783,7 +809,7 @@ dm_reset() {
 }
 dm_msg() { jq -n --arg m "$1" '{author: {login: "dependabot[bot]"}, commit: {message: $m, verification: {verified: true}}}' > "$dm/commit.json"; }
 dm_set() { jq "$2" "$dm/$1.json" > "$dm/tmp" && mv "$dm/tmp" "$dm/$1.json"; } # dm_set <fixture> <jq filter>
-dm_run() { env PATH="$dm/bin:$PATH" DM="$dm" REPO=example/app HEAD_SHA="$dmsha" DEFAULT_BRANCH=main GITHUB_OUTPUT="$dm/out" bash "$root/scripts/dependabot-merge.sh"; }
+dm_run() { env PATH="$dm/bin:$PATH" DM="$dm" REPO=example/app HEAD_SHA="$dmsha" DEFAULT_BRANCH=main COMMENT_FILE="$dm/comment.md" GITHUB_OUTPUT="$dm/out" bash "$root/scripts/dependabot-merge.sh"; }
 dm_is() { # dm_is <name> <merge|leave> [text the reason must contain]; resets the fixtures afterwards
   local out st; : > "$dm/out"; out="$(dm_run 2>&1)"; st=$?
   if [[ "$st" == 0 && "$(grep '^decision=' "$dm/out")" == "decision=$2" && "$out" == *"${3:-}"* ]]; then ok "dependabot-merge: $1"
@@ -866,6 +892,40 @@ dm_set view '.statusCheckRollup += [{__typename: "StatusContext", context: "ci/x
 for s in FAILURE ERROR PENDING; do
   dm_set view ".statusCheckRollup += [{__typename: \"StatusContext\", context: \"ci/x\", state: \"$s\"}]"; dm_is "commit status $s is left" leave "ci/x"
 done
+# Issue #62: nobody reads a pull request that merges by itself, so anything beyond new versions of known packages is left.
+for f in Edge/pnpm-workspace.yaml Edge/src/index.ts Packages/X/Package.swift "Edge/a b/package.json"; do
+  dm_set view ".files[0].path = \"$f\""; dm_is "a change to $f is left" leave "$f"
+done
+dm_set view '.files[1].path = "Edge/sub/package.json"'; dm_is "a change without a lockfile is left" leave "no lockfile"
+dm_lock hono@4.1.3 @s/b@1.0.1 left-pad@1.0.0 > "$dm/new.lock"; dm_is "a new package is left" leave "adds left-pad"
+dm_lock hono@4.1.3 @s/b@1.0.1 @s/c@1.0.0 > "$dm/new.lock"; dm_is "a new scoped package is left" leave "adds @s/c"
+dm_lock hono@4.1.3 > "$dm/new.lock"; dm_is "a removed package is fine" merge
+dm_lock hono@4.1.3 hono@3.0.0 @s/b@1.0.1 > "$dm/new.lock"; dm_is "a second version of a known package is fine" merge
+dm_lock hono@4.1.3 "@s/b@https://example.com/b.tgz" > "$dm/new.lock"; dm_is "a package from outside the registry is left" leave "npm registry"
+dm_lock hono@4.1.3 | sed 's|AAAA==}|AAAA==, tarball: https://example.com/h.tgz}|' > "$dm/new.lock"; dm_is "a tarball address in a pnpm lockfile is left" leave "npm registry"
+dm_lock hono@4.1.3 | sed "s/'9.0'/'10.0'/" > "$dm/new.lock"; dm_is "an unknown lockfile version is left" leave "cannot be read"
+echo 'nonsense' > "$dm/new.lock"; dm_is "an unreadable lockfile is left" leave "cannot be read"
+: > "$dm/old.lock"; dm_is "an empty old lockfile is left" leave "cannot be read"
+rm "$dm/new.lock"; dm_err "a failed lockfile read is an error, not a merge"
+echo '{}' > "$dm/compare.json"; dm_err "an unknown merge base is an error, not a merge"
+dm_npm_is() { # dm_npm_is <name> <filter for the new lockfile> <want> [reason]
+  dm_set view '.files[1].path = "package-lock.json"'; dm_npm . > "$dm/old.lock"; dm_npm "$2" > "$dm/new.lock"; dm_is "npm: $1" "$3" "${4:-}"
+}
+dm_npm_is "known packages merge" '.packages["node_modules/hono"].version = "4.1.3"' merge
+dm_npm_is "a new nested package is left" '.packages["node_modules/a/node_modules/@s/c"] = .packages["node_modules/hono"]' leave "adds @s/c"
+dm_npm_is "a new install script is left" '.packages["node_modules/hono"].hasInstallScript = true' leave "install script to hono"
+dm_npm_is "a package from outside the registry is left" '.packages["node_modules/hono"].resolved = "git+ssh://git@example.com/h.git"' leave "npm registry"
+dm_npm_is "a package without a source is left" 'del(.packages["node_modules/hono"].resolved)' leave "npm registry"
+dm_npm_is "a bundled package needs no source" '.packages["node_modules/hono"] |= (del(.resolved) | .inBundle = true)' merge
+dm_npm_is "an old lockfile format is left" '.lockfileVersion = 1' leave "cannot be read"
+
+rm -f "$dm/comment.md"; dm_run >/dev/null 2>&1
+grep -q '^## Dependency review: READY$' "$dm/comment.md" 2>/dev/null && grep -q "$dmsha" "$dm/comment.md" && grep -q 'hono 4.1.2 -> 4.1.3' "$dm/comment.md" && grep -q 'Not checked' "$dm/comment.md" \
+  && ok "dependabot-merge: the verdict names the commit, the update and what was not checked" || bad "dependabot-merge: the verdict names the commit, the update and what was not checked" "$(cat "$dm/comment.md" 2>&1)"
+rm -f "$dm/comment.md"; dm_msg "$(dm_one hono 4.1.2 5.0.0 major)"; dm_run >/dev/null 2>&1
+[[ ! -e "$dm/comment.md" ]] && ok "dependabot-merge: no verdict for a pull request left to a reader" || bad "dependabot-merge: no verdict for a pull request left to a reader"
+dm_reset
+
 echo 'not json' > "$dm/view.json"; dm_err "an unreadable answer is an error, not a merge"
 rm "$dm/commit.json"; dm_err "a failed read is an error, not a merge"
 dmsha='x/../y'; dm_err "a head SHA that is not one is refused"; dmsha=1111111111111111111111111111111111111111
@@ -891,7 +951,12 @@ for s in steps[names.index("Decide") + 1:]:
 token = next(s for s in steps if s.get("id") == "app-token")["with"]
 assert {k: v for k, v in token.items() if k.startswith("permission-")} == {"permission-contents": "write", "permission-pull-requests": "write"}
 assert "owner" not in token and "repositories" not in token, "the token must reach this repository only"
-last = steps[-1]; assert last["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
+comment, last = steps[-2:]
+assert "gh pr comment" in comment["run"] and "--body-file" in comment["run"], "the verdict is posted right before the merge"
+assert comment["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}" and "continue-on-error" not in comment
+checkout = next(s for s in steps if "checkout" in s.get("uses", ""))["with"]["sparse-checkout"].split()
+assert checkout == ["scripts/dependabot-merge.sh", "scripts/lockfile-changes.sh"], checkout
+assert last["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
 assert "--match-head-commit \"$HEAD_SHA\"" in last["run"] and "--admin" not in last["run"]'
 python3 -c "$dm_wf" "$root/.github/workflows/dependabot-merge.yml" 2>"$work/dmwf.log" \
   && ok "dependabot-merge: workflow is off by default, read-only until it merges, and never checks out the PR" \

@@ -96,10 +96,11 @@ A self-hosted runner executes workflow code on the owner's machine: attach it on
 the owner alone pushes to, never to a public repository or one that accepts fork PRs.
 
 Dependabot pull requests are same-repository branches, so they pass that guard, and `verify` then runs newly
-published dependency code (install scripts, build plugins, tests) as the runner's user. Hold them: the owner
-reads a Dependabot pull request's diff before it is built on the runner or merged. A skipped job counts as
-passing for a required check, so the hold is the owner's rule, not a skipped check: never merge one that has not
-been read, whatever its checks say.
+published dependency code (install scripts, build plugins, tests) as the runner's user, usually before anyone has read
+it. Changes only under `Edge/` avoid that: they run on GitHub's Linux runners. The AI review skips these pull requests, and
+a skipped job counts as passing for a required check, so green checks are not a review: never merge one without a
+dependency review of its newest commit (playbook Part 4, "Reviewing update pull requests"). For a routine npm update that
+`dependabot-merge.yml` merges, that workflow's own rules are the review.
 
 ## 5. Coverage floors
 

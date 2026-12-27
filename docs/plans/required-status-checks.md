@@ -249,6 +249,9 @@ Policy: until the owner says otherwise, all code work and related platforms depe
   - It starts on `workflow_run`, after each pull request workflow completes, and never checks out pull request code.
   - It merges only a Dependabot PR of an allowed update type whose `verify / PR Checks` succeeded on the head SHA, with no
     other check red or unfinished, and passes that SHA to `gh pr merge --match-head-commit`.
+  - Its rules are the PR's review (owner, 2026-12-27, #62), so it also refuses a PR that changes anything but npm manifests
+    and lockfiles, or whose lockfile adds a package, an npm install script or a source outside the npm registry. It posts
+    the verdict on the PR before it merges.
   - The merge uses the template sync's GitHub App (`contents` and `pull-requests` write), because a merge made with
     `GITHUB_TOKEN` starts no workflows. PRs that change `.github/` stay with a person, so it asks for no
     `workflows` permission.
