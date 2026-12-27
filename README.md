@@ -25,6 +25,7 @@ The two `.github` repositories ([org](https://github.com/Equilux-Group-LLC/.gith
 | [`dotgithub/`](dotgithub) | Source of both `.github` repositories: default PR template, README, and the "Equilux PR Checks" / "Equilux PR Review" / "Equilux PR Tests Changed" / "Equilux PR Issue Link" workflow templates |
 | [`templates/`](templates) | Starter files the bootstrap script copies into a project, and the `verify` skill platform templates copy (`templates/claude/skills/verify/`) |
 | [`skills/testing-harness/`](skills/testing-harness) | Claude skill (Claude Code on your Mac and your claude.ai account) |
+| [`skills/dependency-remediation/`](skills/dependency-remediation) | Claude skill that points an agent at the dependency runbook: fix an alert, or review a Dependabot pull request |
 | [`claude/`](claude) | Global Claude Code blocks (testing, issue auto-close), the read-only `test-auditor` subagent, and Cursor user rule |
 | [`scripts/`](scripts) | `install-local.sh` (Mac), `bootstrap-repo.sh` (per project), `sync-dotgithub.sh`, `guard-test-weakening.sh` (Claude Code hook), `check-conformance.sh`, `check-downstream-repos.sh`, CI helpers |
 | [`AGENTS.md`](AGENTS.md) | Rules for agents working in this repository, including issue auto-close keywords |

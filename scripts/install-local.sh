@@ -7,7 +7,7 @@
 # What it does (safe to re-run; backs up anything it replaces):
 #   1. Clones Equilux-Group-LLC/engineering-playbook to $HARNESS_HOME (default ~/Developer/engineering-playbook),
 #      or fast-forwards it if it already exists.
-#   2. Symlinks each Claude skill (testing-harness) from ~/.claude/skills into the clone, and removes the
+#   2. Symlinks each Claude skill (testing-harness, dependency-remediation) from ~/.claude/skills into the clone, and removes the
 #      equilux-design-system link older installs made (that skill no longer ships from this repository).
 #   3. Symlinks each Claude subagent (test-auditor) from ~/.claude/agents into the clone.
 #   4. Adds marked blocks to ~/.claude/CLAUDE.md: one pointing every Claude Code session at the playbook, one with
@@ -19,7 +19,7 @@ set -euo pipefail
 REPO_URL="${HARNESS_REPO_URL:-https://github.com/Equilux-Group-LLC/engineering-playbook.git}"
 HARNESS_HOME="${HARNESS_HOME:-$HOME/Developer/engineering-playbook}"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-SKILLS=(testing-harness)
+SKILLS=(testing-harness dependency-remediation)
 AGENTS=(test-auditor)
 # Skills this repository used to ship. Older installs left a symlink for each into the clone.
 RETIRED_SKILLS=(equilux-design-system)
