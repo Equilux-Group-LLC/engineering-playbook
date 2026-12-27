@@ -271,9 +271,17 @@ private repositories. The owner therefore approved a substitute on 2026-12-06
 workflow merges a Dependabot PR that fits the rules above once its `PR Checks` job is green. It signs in as a GitHub
 App, not with a personal token. Section 9 of `docs/plans/required-status-checks.md` lists its safety limits.
 
-This is a rule inside a workflow, not one GitHub enforces: a bug in the workflow could merge a red PR. It is **built
-but not switched on in any repository yet**. Until it is, a human merges every update. This paragraph
+This is a rule inside a workflow, not one GitHub enforces: a bug in the workflow could merge a red PR. It has been on in
+`ios-app-template` since 2026-12-24; elsewhere a human merges every update. This paragraph
 replaces an earlier one that said auth patches would not merge automatically while the repositories stay on GitHub Free.
+
+**What counts as the review (amended 2026-12-27,
+[#62](https://github.com/Equilux-Group-LLC/engineering-playbook/issues/62)).** Nobody reads a PR that merges by itself, so
+the owner decided that the workflow's rules are its review, and made them stricter: only manifests and lockfiles may
+change, and the lockfile may bring no new package, no new npm install script and no source outside the npm registry. The
+workflow posts its verdict on the PR before merging. Everything else gets a dependency review by an agent or a person
+(playbook Part 4). The owner also confirmed that auth patches still merge automatically under these rules. Of four earlier
+template PRs, the new-package rule lets #63 and #83 through and leaves #64 and #71 for a reader.
 
 **Evidence.** These packages are direct runtime dependencies (`Edge/package.json` `dependencies`), and the
 `better-auth` group is one of the update groups behind the epic's 31 Dependabot PRs. The Better Auth contract test
@@ -290,8 +298,8 @@ not checked.
   whether the dependency exists.** That is B1, B2, C1 to C4 and D2, not this ADR.
 - The follow-up tasks (A3) are child issues: options 1 and 5 (release-age delay) in the template, and option 5 in
   nursing-calendar and equilluxLLC. Option 4 (decision A2.4) is carried out as part of B2.
-- On GitHub Free, C4 runs as a workflow that GitHub does not enforce (amended 2026-12-23, see C4 above). Until that
-  workflow exists, a human merges routine updates.
+- On GitHub Free, C4 runs as a workflow that GitHub does not enforce (amended 2026-12-23, see C4 above). Where it is
+  off, a human merges routine updates.
 
 ## Not verified
 

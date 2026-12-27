@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # The decision behind dependabot-merge.yml: may the open Dependabot pull request whose head is HEAD_SHA be merged
-# without a person? Reads GitHub through `gh`, changes nothing, and answers "merge" only when every rule holds.
+# without a person? Reads GitHub through `gh`, changes nothing, and answers "merge" only when every rule holds. For those
+# pull requests these rules are the review (playbook Part 4, "Reviewing update pull requests"), so a doubt means "leave".
 #
 #   Who     opened by dependabot[bot], one verified commit by dependabot[bot], same repository, not a draft, into the
 #           default branch, no conflict, nothing under .github/ (merging that would need a stronger App permission)
 #   What    every package in it is a patch or a minor; better-auth, @better-auth/*, auth and jose: patch only.
 #           0.x minors and every 0.0.x change count as major. Prereleases, downgrades and anything unreadable: a person.
+#   Files   only package.json, pnpm-lock.yaml and package-lock.json, at least one of them a lockfile. The lockfile gains
+#           versions of packages it already had, nothing else (lockfile-changes.sh). Read only when the rest holds.
 #   Checks  AGGREGATE_CHECK succeeded on HEAD_SHA, nothing is unfinished, and the latest run of every other check
 #           passed or was skipped. Superseded (cancelled) runs do not count.
 #
@@ -15,9 +18,11 @@
 #
 # Usage: dependabot-merge.sh
 # Env: REPO (owner/name), HEAD_SHA, DEFAULT_BRANCH (default main), AGGREGATE_CHECK (default "verify / PR Checks"),
-#      GH_TOKEN (read access). GITHUB_OUTPUT gets decision=merge|leave and number=<pr>; GITHUB_STEP_SUMMARY the reasons.
+#      GH_TOKEN (read access), COMMENT_FILE (optional; gets the verdict comment, only on "merge").
+#      GITHUB_OUTPUT gets decision=merge|leave and number=<pr>; GITHUB_STEP_SUMMARY the reasons.
 # Exit: 0 decided, 1 could not decide (nothing is written to GITHUB_OUTPUT, so nothing merges).
 set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 die() { echo "dependabot-merge: $1" >&2; exit 1; }
 
 repo="${REPO:?REPO is required}" sha="${HEAD_SHA:?HEAD_SHA is required}"
@@ -60,6 +65,11 @@ def update_reasons($moves; $names; $types; $lines):
      then "Dependabot declares a minor update beside an auth package, which merges on patch only" else empty end)
   end;
 
+def file_reasons:
+  ([.[] | select(test("^([A-Za-z0-9._@-]+/)*(package\\.json|pnpm-lock\\.yaml|package-lock\\.json)$") | not)] as $other
+    | if $other != [] then "it changes more than package manifests and lockfiles: \($other[:5] | join(", "))" else empty end),
+  (if any(.[]; test("(^|/)(pnpm-lock\\.yaml|package-lock\\.json)$")) then empty else "it changes no lockfile, so its packages cannot be checked" end);
+
 def check_reasons($rollup; $aggregate):
   [$rollup[] | select(.__typename == "CheckRun")] as $runs
   | ($runs[] | select(.status != "COMPLETED") | "check \"\(.name)\" has not finished"),
@@ -96,6 +106,7 @@ def check_reasons($rollup; $aggregate):
         (if $view.mergeable == "CONFLICTING" then "it has a merge conflict" else empty end),
         (if ($view.files | length) == 0 or ($view.files | length) != $view.changedFiles then "its file list is incomplete" else empty end),
         (if any($view.files[]?; .path | startswith(".github/")) then "it changes files under .github/" else empty end),
+        ([$view.files[]?.path] | file_reasons),
         update_reasons($moves; $names; $types; ($lines | length)),
         check_reasons($view.statusCheckRollup // []; $aggregate)]}
   end'
@@ -103,9 +114,40 @@ verdict="$(printf '%s\n' "$pulls" "$commit" "$view" |
   jq -s --arg sha "$sha" --arg repo "$repo" --arg base "${DEFAULT_BRANCH:-main}" \
     --arg aggregate "${AGGREGATE_CHECK:-verify / PR Checks}" "$program")" || die "could not evaluate the rules"
 
+# The lockfiles, only for a pull request that would merge: each one before and after, compared by package.
+if [[ "$(jq -r '(.reasons | length) == 0 and .number != null' <<<"$verdict")" == true ]]; then
+  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+  base="$(gh api "repos/$repo/compare/${DEFAULT_BRANCH:-main}...$sha")" || die "could not compare $sha with the default branch"
+  base="$(jq -r '.merge_base_commit.sha // empty' <<<"$base")" || die "could not read the merge base"
+  [[ "$base" =~ ^[0-9a-f]{40}$ ]] || die "the merge base is not a commit SHA"
+  locks="$(jq -er '[.files[].path | select(test("(^|/)(pnpm-lock\\.yaml|package-lock\\.json)$"))] | if . == [] then null else .[] end' <<<"$view")" ||
+    die "could not list the lockfiles"
+  raw() { gh api -H "Accept: application/vnd.github.raw+json" "repos/$repo/contents/$1?ref=$2"; }
+  while IFS= read -r file; do
+    raw "$file" "$base" > "$tmp/old" || die "could not read $file at $base"
+    raw "$file" "$sha" > "$tmp/new" || die "could not read $file at $sha"
+    found="$(bash "$here/lockfile-changes.sh" "$tmp/old" "$tmp/new")" || die "could not compare $file"
+    [[ -z "$found" ]] || verdict="$(jq --arg file "$file" --arg found "$found" \
+      '.reasons += [$found | split("\n")[] | "\($file) \(.)"]' <<<"$verdict")" || die "could not record the changes in $file"
+  done <<<"$locks"
+fi
+
 decision="$(jq -r 'if (.reasons | length) == 0 and .number != null then "merge" else "leave" end' <<<"$verdict")"
 report="$(jq -r --arg d "$decision" '"Decision: \($d)" + (if .number then " (pull request \(.number))" else "" end),
   (.moves[] | "- update: \(.)"), (.reasons[] | "- left for a person: \(.)")' <<<"$verdict")"
 printf '%s\n' "$report"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$report" >> "$GITHUB_STEP_SUMMARY"; fi
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then printf 'decision=%s\nnumber=%s\n' "$decision" "$number" >> "$GITHUB_OUTPUT"; fi
+if [[ "$decision" == merge && -n "${COMMENT_FILE:-}" ]]; then
+  jq -r --arg sha "$sha" '"## Dependency review: READY", "",
+    "Reviewed by the `dependabot-merge` workflow, not by a person or an agent. Reviewed commit: \($sha).", "",
+    "| Check | Result |", "|---|---|",
+    "| Updates | \([.moves[] | "`\(.)`"] | join("<br>")) |",
+    "| Commit | One, verified, by Dependabot |",
+    "| Files | Only package manifests and lockfiles |",
+    "| New packages | None |",
+    "| Sources | Every package comes from the npm registry |",
+    "| Install scripts | npm: none added. pnpm: `allowBuilds` is unchanged |",
+    "| CI | The aggregate check succeeded; every other check passed or was skipped |", "",
+    "**Not checked:** the release notes, the packages\u0027 source code, and who published them."' <<<"$verdict" > "$COMMENT_FILE"
+fi

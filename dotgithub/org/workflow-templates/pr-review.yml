@@ -19,11 +19,13 @@ concurrency:
 
 jobs:
   review:
-    # Drafts, Dependabot and fork PRs have no access to secrets; they are reviewed once marked ready.
+    # Drafts are reviewed once marked ready. Fork PRs and runs Dependabot starts get no secrets, so they are never
+    # reviewed here: a Dependabot PR gets a dependency review instead (playbook Part 4, "Reviewing update pull requests").
+    # When a person pushes to a Dependabot branch, the run is theirs, has secrets, and is reviewed.
     if: >-
       github.event.pull_request.draft == false &&
-      github.event.pull_request.user.login != 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.pull_request.user.login != 'dependabot[bot]' || !endsWith(github.actor, '[bot]'))
     uses: Equilux-Group-LLC/engineering-playbook/.github/workflows/ai-review.yml@v1
     # with:
     #   profile: web   # base | web | ios: adds profiles/<profile>/review-rubric.md; match .equilux.yml

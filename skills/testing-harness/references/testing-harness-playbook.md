@@ -95,7 +95,8 @@ Three more ideas hold it together:
   on your laptop before commit, before push, on the pull request, and during deploy. Each later gate
   re-checks the earlier ones.
 - **Independent review.** A second AI reviewer, which did not write the code, reviews every pull request
-  against the project's written rules.
+  against the project's written rules. Dependency updates opened by a tool get a dependency review instead (Part 4,
+  "Reviewing update pull requests").
 
 ---
 
@@ -250,6 +251,29 @@ tests (matrix row above) and pass or fail on `verify` alone. Two rules keep them
 
 A platform profile adds anything its runners need (see the iOS profile for self-hosted runners).
 
+#### Reviewing update pull requests
+
+The AI review (Gate 3 `review`) does not run on a pull request Dependabot opened, because GitHub gives the runs Dependabot
+starts no secrets. Never pass them the review token to get around that. The skipped check is not a failure, so the
+pull request can look green with nobody having read it. A **dependency review** takes its place, and counts as the
+review wherever a rule says one must have run:
+
+| Dependabot pull request | Who reviews | Record |
+| --- | --- | --- |
+| Patch or minor that passes every rule of `dependabot-merge.yml`, in a repository where it is on | That workflow: known packages only, green checks | The comment it posts before it merges |
+| Any other patch or minor (a new package, a build permission, a GitHub Action, or the workflow is off) | An agent or a person | A dependency review comment |
+| A major, or a minor of an auth package | An agent or a person reviews; **the owner decides** | The comment, and the owner's approval |
+| Also has a commit by a person or an agent | The normal AI review, which that push starts, and the row above for the update | The AI review's comment, and the row above |
+
+- The record is a pull request comment headed `## Dependency review: READY` or `## Dependency review: NOT READY`. It names
+  the full commit SHA it covers, what was checked and what was not.
+- A verdict covers only that commit. After a rebase or a new push, review again.
+- Never merge a Dependabot pull request without a READY verdict on its newest commit.
+
+The checklist and the comment to copy are in the
+[dependency runbook](https://github.com/Equilux-Group-LLC/engineering-playbook/blob/main/playbook/dependency-remediation.md#review-a-dependabot-pull-request).
+A repository's rules file can point here instead of repeating this.
+
 ---
 
 ## Part 5: Invariant catalog (template)
@@ -339,7 +363,7 @@ files. Required checks, all of which MUST pass:
 | `tests-changed` | Fails if source files changed but no test files changed, unless the PR has the `no-test-needed` label **and** a one-line reason in the PR body. Template sync PRs are exempt (author `equilux-template-sync[bot]`, branch `bot/template-sync`, same repository): the tests for the files they copy are in the template |
 | `e2e` | L5 suite (when applicable) |
 | `issue-link` | A PR into the default branch closes its issue (`Closes #N`, `Fixes #N` or `Resolves #N`) or says `No issue: <reason>`. PRs into other branches pass, and so do PRs authored by `dependabot[bot]`, which writes its own description; no other author is exempt |
-| `review` | Independent AI review against the project rules file and the profile's review rubric, for template sync PRs too; verdict must be READY, or READY ONCE CI PASSES with those checks now green, or every finding dismissed with a reason |
+| `review` | Independent AI review against the project rules file and the profile's review rubric, for template sync PRs too (a PR from Dependabot gets a dependency review instead, Part 4); verdict must be READY, or READY ONCE CI PASSES with those checks now green, or every finding dismissed with a reason |
 
 The `review` check has its own acceptance test: the seeded-defect test in the repository's profile
 (`profiles/<platform>/seeded-defect-test.md`). A throwaway, never-merged PR plants known defects, and the
