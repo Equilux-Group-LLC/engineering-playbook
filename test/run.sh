@@ -323,6 +323,9 @@ expect_status "install-local: first run" 0 run_install
 expect_status "install-local: second run (update)" 0 run_install
 [[ -L "$fakehome/.claude/skills/testing-harness" && -f "$fakehome/.claude/skills/testing-harness/SKILL.md" ]] && ok "install-local: skill symlink resolves" || bad "install-local: skill symlink resolves"
 [[ -s "$fakehome/.claude/skills/testing-harness/references/testing-harness-playbook.md" ]] && ok "install-local: playbook reachable through skill" || bad "install-local: playbook reachable through skill"
+dr="$fakehome/.claude/skills/dependency-remediation"
+[[ -L "$dr" ]] && grep -q '^name: dependency-remediation$' "$dr/SKILL.md" && [[ -s "$(cd "$dr" && pwd -P)/../../playbook/dependency-remediation.md" ]] \
+  && ok "install-local: dependency-remediation skill resolves, with its runbook" || bad "install-local: dependency-remediation skill resolves, with its runbook"
 [[ ! -e "$fakehome/.claude/skills/equilux-design-system" && ! -L "$fakehome/.claude/skills/equilux-design-system" ]] \
   && ok "install-local: no design-system skill link" || bad "install-local: no design-system skill link"
 [[ -L "$fakehome/.claude/agents/test-auditor.md" ]] && grep -q '^name: test-auditor' "$fakehome/.claude/agents/test-auditor.md" \
@@ -341,6 +344,7 @@ expect_status "install-local: update with a design-system link that points elsew
 [[ -L "$fakehome/.claude/skills/equilux-design-system" ]] && ok "install-local: keeps a design-system link that points elsewhere" || bad "install-local: keeps a design-system link that points elsewhere"
 rm "$fakehome/.claude/skills/equilux-design-system"
 expect_status "install-local: uninstall" 0 run_install --uninstall
+[[ ! -L "$dr" ]] && ok "install-local: uninstall removes the dependency-remediation link" || bad "install-local: uninstall removes the dependency-remediation link"
 [[ ! -e "$fakehome/.claude/agents/test-auditor.md" && ! -L "$fakehome/.claude/agents/test-auditor.md" ]] \
   && ok "install-local: uninstall removes the test-auditor link" || bad "install-local: uninstall removes the test-auditor link"
 [[ ! -e "$fakehome/.claude/skills/testing-harness" && ! -e "$fakehome/.claude/skills/equilux-design-system" ]] && ! grep -q 'equilux-testing-harness\|equilux-issue-linking' "$fakehome/.claude/CLAUDE.md" && grep -q 'My own rule.' "$fakehome/.claude/CLAUDE.md" && ok "install-local: uninstall cleans up" || bad "install-local: uninstall cleans up"
@@ -384,6 +388,9 @@ unpinned="$(cd "$root" && grep -nE '^[[:space:]]*(-[[:space:]]+)?uses:' .github/
   | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)"
 [[ -z "$unpinned" ]] && ok "workflows: third-party actions pinned to commit SHAs" \
   || bad "workflows: third-party actions pinned to commit SHAs" "pin to a full SHA with '# vX.Y.Z': ${unpinned//$'\n'/; }"
+missing="$(grep -o '"[^"]*"' <(awk 'n >= 2; /^---$/ { n++ }' "$root/skills/dependency-remediation/SKILL.md") | tr -d '"' | while IFS= read -r h; do sed -E 's/^#+ ([0-9]+\. )?//' "$root/playbook/dependency-remediation.md" | grep -xF "$h" >/dev/null || echo "$h"; done)"
+[[ -f "$root/skills/dependency-remediation/SKILL.md" && -z "$missing" ]] && ok "skill: dependency-remediation names real runbook sections" \
+  || bad "skill: dependency-remediation names real runbook sections" "not in the runbook: ${missing:-SKILL.md missing}"
 cmp -s "$root/playbook/testing-harness-playbook.md" "$root/skills/testing-harness/references/testing-harness-playbook.md" \
   && ok "skill: playbook copy matches canonical" || bad "skill: playbook copy matches canonical" "copy playbook/testing-harness-playbook.md to skills/testing-harness/references/"
 

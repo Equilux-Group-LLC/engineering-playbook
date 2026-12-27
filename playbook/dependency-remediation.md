@@ -2,7 +2,7 @@
 
 **Status: in use; last checked against the repositories on 2026-12-27** (epic
 [#28](https://github.com/Equilux-Group-LLC/engineering-playbook/issues/28), task B4). Parts marked **Not built yet**
-wait for tasks C3, D3, D4 and ADR-0003 option 1. Until those ship, follow the manual steps given here.
+wait for tasks D3, D4 and ADR-0003 option 1. Until those ship, follow the manual steps given here.
 
 This is the procedure for a Dependabot alert or update in a repository that follows the testing harness
 playbook. Part 4 of the [testing harness playbook](testing-harness-playbook.md) holds the two short rules
@@ -187,11 +187,14 @@ change to a version in a `Packages/*/Package.swift` or `project.yml`, yours or D
 
 Do it after Dependabot has opened or last rebased the PR; a commit you push to its branch ends rebasing.
 
-**Not built yet (C3):** a workflow that does this on Dependabot Swift PRs
-([ios-app-template#59](https://github.com/Equilux-Group-LLC/ios-app-template/pull/59)). It uses its own GitHub App with
-`contents: write` only, whose secrets are stored in the *Dependabot* scope, because workflows started by Dependabot
-cannot read Actions secrets. It must never check out PR code under `pull_request_target` with write secrets. The
-manual steps above stay as the fallback.
+**Automatic (C3, merged in the template on 2026-12-24,
+[ios-app-template#59](https://github.com/Equilux-Group-LLC/ios-app-template/pull/59)):** the "Swift Lock Refresh" workflow
+does this when Dependabot opens or updates a Swift PR, and pushes one commit with the new lock. **It had not run on a real
+PR by 2026-12-27**, so check its first result, and keep the manual steps as the fallback. It uses its own GitHub App with
+`contents: write` only, whose secrets are stored in the *Dependabot* scope, because workflows started by Dependabot cannot
+read Actions secrets. It must never check out PR code under `pull_request_target` with write secrets. A refreshed PR never
+merges by itself: it needs a dependency review and a person. To bring it up to date later, comment
+`@dependabot recreate` ([details](https://github.com/Equilux-Group-LLC/ios-app-template/blob/main/docs/ci.md#swift-lockfile-refresh)).
 
 ## 5. Merge order
 
@@ -369,5 +372,5 @@ Point an agent at this file:
 > merge, close a PR or deploy to production without the owner's approval. Report the real `verify` result, and say
 > what is merged but not deployed.
 
-**Open (final B4):** decide whether this becomes `skills/dependency-remediation/` and register it in
-`install-local.sh`.
+The `dependency-remediation` skill (`skills/dependency-remediation/`, installed by `scripts/install-local.sh`) points
+Claude Code here by itself, for fixing an alert and for reviewing a Dependabot PR.
