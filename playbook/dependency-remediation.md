@@ -239,8 +239,9 @@ newest commit. Who gives it is in the
 it has posted that comment itself. For every other one, an agent or a person does this:
 
 1. **State.** Based on the current default branch, no conflict, every check green. Note the full SHA of the newest commit.
-2. **Change.** Only manifests and lockfiles, and only Dependabot's commits. A commit by a person or an agent starts the
-   normal AI review; read its verdict too.
+2. **Change.** Only manifests and lockfiles, and only Dependabot's commits. With a commit by anyone else, the normal AI
+   review must be READY too. A push by an app bot does not start it: a person then converts the PR to a draft and marks
+   it ready.
 3. **New packages, sources and install scripts.** Compare the lockfile before and after with
    `scripts/lockfile-changes.sh <old> <new>` from this repository. For each package it adds, find out which package pulls
    it in and why. For pnpm, `allowBuilds` in `pnpm-workspace.yaml` must not grow without a reason.
@@ -288,9 +289,9 @@ apps, sync PRs included.
 
 A `0.x` minor and any `0.0.x` change count as major, and the strictest package in a group decides for the whole PR. The
 workflow also leaves to a person a PR that changes any file except `package.json`, `pnpm-lock.yaml` and
-`package-lock.json` (so GitHub Actions, Swift and `pnpm-workspace.yaml` changes), has a commit by anyone but Dependabot, conflicts, or has
-any check that is red or unfinished on its newest commit. Its run summary gives the reasons. Before it merges, it posts its `Dependency review: READY` comment; if that fails, it
-does not merge. It cannot tell whether a new version of a package we already use is malicious, and it reads no release
+`package-lock.json` (so GitHub Actions, Swift and `pnpm-workspace.yaml` changes), has a commit by anyone but Dependabot
+or one that someone amended, conflicts, or has any check that is red or unfinished on its newest commit. Its run summary
+gives the reasons. Before it merges, it posts its `Dependency review: READY` comment; if that fails, it does not merge. It cannot tell whether a new version of a package we already use is malicious, and it reads no release
 notes; its comment says so.
 
 Per repository, it needs a caller workflow (example at the top of `dependabot-merge.yml`) and the repository variable

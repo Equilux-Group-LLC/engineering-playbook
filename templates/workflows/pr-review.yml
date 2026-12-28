@@ -21,6 +21,7 @@ jobs:
   review:
     # Drafts are reviewed once marked ready. Fork PRs and runs Dependabot starts get no secrets, so they are never
     # reviewed here: a Dependabot PR gets a dependency review instead (playbook Part 4, "Reviewing update pull requests").
+    # On a Dependabot PR, runs an app bot starts are skipped too: the review refuses bots it does not list.
     # When a person pushes to a Dependabot branch, the run is theirs, has secrets, and is reviewed.
     if: >-
       github.event.pull_request.draft == false &&
