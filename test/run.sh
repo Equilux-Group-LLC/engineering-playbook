@@ -814,7 +814,7 @@ dm_reset() {
        run("PR Checks"; "verify / PR Checks"; "SUCCESS"; 3)]}' > "$dm/view.json"
   dm_msg "$(dm_one hono 4.1.2 4.1.3 patch)"
 }
-dm_msg() { jq -n --arg m "$1" '{author: {login: "dependabot[bot]"}, commit: {message: $m, verification: {verified: true}}}' > "$dm/commit.json"; }
+dm_msg() { jq -n --arg m "$1" '{author: {login: "dependabot[bot]"}, committer: {login: "web-flow"}, commit: {message: $m, verification: {verified: true}}}' > "$dm/commit.json"; }
 dm_set() { jq "$2" "$dm/$1.json" > "$dm/tmp" && mv "$dm/tmp" "$dm/$1.json"; } # dm_set <fixture> <jq filter>
 dm_run() { env PATH="$dm/bin:$PATH" DM="$dm" REPO=example/app HEAD_SHA="$dmsha" DEFAULT_BRANCH=main COMMENT_FILE="$dm/comment.md" GITHUB_OUTPUT="$dm/out" bash "$root/scripts/dependabot-merge.sh"; }
 dm_is() { # dm_is <name> <merge|leave> [text the reason must contain]; resets the fixtures afterwards
@@ -864,6 +864,10 @@ dm_set pulls '.[0].user.login = "dependabot"'; dm_is "a login like Dependabot's 
 dm_set commit '.author.login = "octocat"'; dm_is "a commit by someone else is left" leave "commit"
 dm_set commit '.author = null'; dm_is "a commit by an unknown author is left" leave "commit"
 dm_set commit '.commit.verification.verified = false'; dm_is "an unverified commit is left" leave "commit"
+# Amending keeps the author and changes the committer. GitHub (web-flow) commits and signs what Dependabot writes.
+dm_set commit '.committer.login = "octocat"'; dm_is "a Dependabot commit that a person amended and signed is left" leave "commit"
+dm_set commit '.committer.login = "example-app[bot]"'; dm_is "a Dependabot commit that an app amended is left" leave "commit"
+dm_set commit '.committer = null'; dm_is "a Dependabot commit by an unknown committer is left" leave "commit"
 dm_set view '.commits += [{oid: "2"}]'; dm_is "a second commit on the branch is left" leave "one commit"
 dm_set pulls '.[0].head.repo.full_name = "octocat/app"'; dm_is "a fork is left" leave "fork"
 dm_set pulls '.[0].head.repo = null'; dm_is "a deleted fork is left" leave "fork"

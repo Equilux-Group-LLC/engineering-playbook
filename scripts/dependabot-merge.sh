@@ -3,8 +3,9 @@
 # without a person? Reads GitHub through `gh`, changes nothing, and answers "merge" only when every rule holds. For those
 # pull requests these rules are the review (playbook Part 4, "Reviewing update pull requests"), so a doubt means "leave".
 #
-#   Who     opened by dependabot[bot], one verified commit by dependabot[bot], same repository, not a draft, into the
-#           default branch, no conflict, nothing under .github/ (merging that would need a stronger App permission)
+#   Who     opened by dependabot[bot], one verified commit by dependabot[bot] that GitHub itself committed (web-flow:
+#           amending keeps the author and changes the committer), same repository, not a draft, into the default branch,
+#           no conflict, nothing under .github/ (merging that would need a stronger App permission)
 #   What    every package in it is a patch or a minor; better-auth, @better-auth/*, auth and jose: patch only.
 #           0.x minors and every 0.0.x change count as major. Prereleases, downgrades and anything unreadable: a person.
 #   Files   only package.json, pnpm-lock.yaml and package-lock.json, at least one of them a lockfile. The lockfile gains
@@ -101,8 +102,9 @@ def check_reasons($rollup; $aggregate):
         (if $pr.base.ref != $base then "it does not target \($base)" else empty end),
         (if $view.headRefOid != $sha then "\($sha) is no longer the head of the pull request" else empty end),
         (if ($view.commits | length) != 1 then "it has more or fewer than one commit" else empty end),
-        (if $commit.author.login != "dependabot[bot]" or $commit.commit.verification.verified != true
-          then "its commit is not a verified commit by dependabot[bot]" else empty end),
+        (if $commit.author.login != "dependabot[bot]" or $commit.committer.login != "web-flow"
+            or $commit.commit.verification.verified != true
+          then "its commit is not a verified, unamended commit by dependabot[bot]" else empty end),
         (if $view.mergeable == "CONFLICTING" then "it has a merge conflict" else empty end),
         (if ($view.files | length) == 0 or ($view.files | length) != $view.changedFiles then "its file list is incomplete" else empty end),
         (if any($view.files[]?; .path | startswith(".github/")) then "it changes files under .github/" else empty end),

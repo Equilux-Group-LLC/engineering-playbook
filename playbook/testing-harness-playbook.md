@@ -263,12 +263,15 @@ review wherever a rule says one must have run:
 | Patch or minor that passes every rule of `dependabot-merge.yml`, in a repository where it is on | That workflow: known packages only, green checks | The comment it posts before it merges |
 | Any other patch or minor (a new package, a build permission, a GitHub Action, or the workflow is off) | An agent or a person | A dependency review comment |
 | A major, or a minor of an auth package | An agent or a person reviews; **the owner decides** | The comment, and the owner's approval |
-| Also has a commit by a person or an agent | The normal AI review, which that push starts, and the row above for the update | The AI review's comment, and the row above |
+| Also has a commit by anyone but Dependabot | The normal AI review, and the row above for the update | The AI review's comment, and the row above |
 
 - The record is a pull request comment headed `## Dependency review: READY` or `## Dependency review: NOT READY`. It names
   the full commit SHA it covers, what was checked and what was not.
 - A verdict covers only that commit. After a rebase or a new push, review again.
 - Never merge a Dependabot pull request without a READY verdict on its newest commit.
+- On a Dependabot pull request, a push from a person's account starts the AI review; a push by an app bot does not. After
+  one, a person converts the pull request to a draft and marks it ready, which starts the review. Do not close it
+  instead: Dependabot usually deletes the branch.
 
 The checklist and the comment to copy are in the
 [dependency runbook](https://github.com/Equilux-Group-LLC/engineering-playbook/blob/main/playbook/dependency-remediation.md#review-a-dependabot-pull-request).
