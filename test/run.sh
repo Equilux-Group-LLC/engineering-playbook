@@ -332,6 +332,7 @@ dr="$fakehome/.claude/skills/dependency-remediation"
   && ok "install-local: test-auditor agent symlink resolves" || bad "install-local: test-auditor agent symlink resolves"
 [[ "$(grep -c 'BEGIN equilux-testing-harness' "$fakehome/.claude/CLAUDE.md")" == 1 ]] && grep -q 'My own rule.' "$fakehome/.claude/CLAUDE.md" && ok "install-local: CLAUDE.md block once, user text kept" || bad "install-local: CLAUDE.md block"
 [[ "$(grep -c 'BEGIN equilux-issue-linking' "$fakehome/.claude/CLAUDE.md")" == 1 ]] && grep -q 'Closes #N' "$fakehome/.claude/CLAUDE.md" && ok "install-local: CLAUDE.md issue-linking block once" || bad "install-local: CLAUDE.md issue-linking block once"
+grep -q '^## Which repository an Issue goes in' "$fakehome/.claude/CLAUDE.md" && ok "install-local: CLAUDE.md issue-routing rule" || bad "install-local: CLAUDE.md issue-routing rule"
 # Older installs linked the design-system skill into the clone. The update must remove that link, even though the
 # update itself deletes its target, and must leave a link that points somewhere else alone.
 hh="$fakehome/Developer/engineering-playbook"
