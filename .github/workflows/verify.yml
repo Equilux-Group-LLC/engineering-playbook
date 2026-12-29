@@ -200,7 +200,7 @@ jobs:
 
       - name: Set up tools (mise)
         if: env.SKIP != 'true' && steps.tc.outputs.mise == 'true'
-        uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
 
       - name: Set up pnpm
         if: env.SKIP != 'true' && steps.tc.outputs.mise != 'true' && steps.tc.outputs.pm == 'pnpm'
@@ -302,7 +302,7 @@ jobs:
 
       - name: Set up tools (mise)
         if: steps.tc.outputs.mise == 'true'
-        uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
 
       - name: Set up pnpm
         if: steps.tc.outputs.mise != 'true' && steps.tc.outputs.pm == 'pnpm'
