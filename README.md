@@ -60,8 +60,11 @@ flowchart LR
   drizzle --> d1
 ```
 
-[`docs/stack.md`](docs/stack.md) explains each part in plain language, how a change reaches users, and what the web
-projects use instead.
+[`docs/stack.md`](docs/stack.md) explains each part in plain language and how a change reaches users.
+
+**Web projects:** new ones should render HTML on the server, with HTMX, Alpine.js and Tailwind on a Cloudflare Worker.
+Existing ones can move to that one screen at a time, when a screen needs significant changes. See
+[the web stack](docs/stack.md#web-projects) and [ADR 0004](docs/decisions/0004-server-rendered-web-stack.md).
 
 ## Set up, once per place
 

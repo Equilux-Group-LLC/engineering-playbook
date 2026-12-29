@@ -49,7 +49,7 @@ There is also one public address, `/healthz`, which reports whether the server i
 
 **What Hono does and does not do.** Hono is the web framework: it matches each request to the right code, runs the
 shared checks first, and handles unexpected errors in one place. It does not store data or decide who can sign in. It
-runs only in `Edge/`, never in the Swift app.
+runs on the server, never in the Swift app. New web projects use it too ([below](#new-projects-preferred)).
 
 ## Main dependencies
 
@@ -136,9 +136,64 @@ iPhone apps as pull requests. Web projects have no template yet, so they follow 
 
 ## Web projects
 
-Web projects use a smaller stack. They do **not** use Hono, Better Auth or Drizzle.
+There are two web stacks: the one we prefer for new projects, and the one our existing projects use.
+[ADR 0004](decisions/0004-server-rendered-web-stack.md) gives the reasons.
 
-| Part | What we use |
+### New projects (preferred)
+
+The server builds the pages. HTMX asks it for small pieces of HTML and swaps them in, so the browser keeps no copy of
+the data. **Neither web repository uses HTMX, Alpine.js or Tailwind yet**; the first new project will test this stack and
+become the web template.
+
+```mermaid
+flowchart LR
+  subgraph browser["Browser"]
+    page["HTML page<br/>styled with Tailwind"]
+    htmx["HTMX<br/>asks for page updates"]
+    alpine["Alpine.js<br/>menus, dialogs, tabs"]
+  end
+  subgraph webworker["Cloudflare Worker (TypeScript)"]
+    routes["Hono<br/>routes and shared checks"]
+    logic["Feature code<br/>rules and queries"]
+    views["HTML templates<br/>pages and fragments"]
+  end
+  webdb[("Cloudflare D1<br/>only when needed")]
+
+  page -->|"opens an address"| routes
+  htmx -->|"asks for a fragment"| routes
+  routes --> logic
+  logic --> webdb
+  logic --> views
+  views -->|"full page"| page
+  views -->|"HTML fragment"| htmx
+  htmx -->|"swaps it in"| page
+  alpine -->|"shows and hides"| page
+```
+
+In words:
+
+1. The browser opens an address, and **Hono** runs the shared checks and sends the request to the right feature.
+2. The feature code applies the rules, and reads or writes **D1** if the project has a database.
+3. A template turns the result into a full HTML page.
+4. When someone submits a form or changes a filter, **HTMX** sends the request. The server returns only the part of the
+   page that changed, and HTMX swaps it in.
+5. **Alpine.js** handles what never needs the server, such as opening a menu.
+
+| Dependency | What it does | Ships | What an update can affect |
+| --- | --- | --- | --- |
+| Cloudflare Workers and D1 | Hosting, and the database when needed | Yes | Everything on the server; stored data |
+| [Hono](https://hono.dev) | Routes requests, runs shared checks, builds escaped HTML | Yes | Every page |
+| [HTMX](https://htmx.org) | Swaps pieces of a page without a full reload | Yes | Every form, filter and inline edit |
+| [Alpine.js](https://alpinejs.dev) (its CSP build) | Small browser state: menus, dialogs, tabs | Yes | Menus and dialogs |
+| [Tailwind](https://tailwindcss.com), with the Equilux theme | Styling | Its CSS does | How every page looks |
+| Better Auth and Drizzle | Sign-in and database queries, only when needed | Yes | As for the iPhone app server |
+| TypeScript, Biome, Node's test runner, Playwright, Wrangler | Type checks, format and lint, tests, deploys | No | Development only |
+
+### Existing projects
+
+The two current web projects use a smaller stack. They do **not** use Hono, Better Auth or Drizzle.
+
+| Part | What they use |
 | --- | --- |
 | Hosting | One Cloudflare Worker that serves the pages and the API |
 | Database | Cloudflare D1, only when the project needs one |
@@ -147,4 +202,7 @@ Web projects use a smaller stack. They do **not** use Hono, Better Auth or Drizz
 | Tests | Node's built-in test runner; Playwright for browser tests |
 | Deploy | Wrangler, started by hand for production |
 
-The [web profile](../profiles/web.md) has the details. It is still a draft; its status line says what is missing.
+When a screen in one of these projects needs significant new or changed function, moving that screen to the preferred
+stack is an option. The [web profile](../profiles/web.md#moving-an-existing-project) has the steps.
+
+The web profile has the details of both stacks. It is still a draft; its status line says what is missing.

@@ -1,40 +1,76 @@
 # Profile: web
 
-Status: draft ([Profile status](README.md#profile-status)). Checked on 2026-12-28 against the two web repositories
-that run this harness, `equilluxLLC` at `0b187f6` and `nursing-calendar` at `16d7000`. Tool choices both had settled
-replaced the playbook's defaults. It stays Draft because **there is no web platform template**
-([ADR 0001](../docs/decisions/0001-profile-status-and-ios-initial-state.md)). Neither repository implements every
-part yet (for example the `mise.toml` pin, the `verify` skill and the `/run` recipe), and only `equilluxLLC` has the
-Playwright layer and the trial deploy in `build`. The seeded-defect test passed on 2026-09-22, before the shared
-review workflow existed, so it needs a new run.
+Status: draft ([Profile status](README.md#profile-status)). It covers two stacks, and stays Draft because **there is no
+web platform template** ([ADR 0001](../docs/decisions/0001-profile-status-and-ios-initial-state.md)). The first new web
+project on the preferred stack will become the template
+([ADR 0004](../docs/decisions/0004-server-rendered-web-stack.md)).
+
+- **Preferred stack:** untried here. Neither web repository uses HTMX, Alpine.js or Tailwind yet.
+- **Existing stack:** checked on 2026-12-28 against the two web repositories that run this harness, `equilluxLLC` at
+  `0b187f6` and `nursing-calendar` at `16d7000`. Neither implements every part yet (for example the `mise.toml` pin, the
+  `verify` skill and the `/run` recipe), and only `equilluxLLC` has the Playwright layer and the trial deploy in `build`.
+- **Seeded-defect test:** passed on 2026-09-22, before the shared review workflow existed, so it needs a new run.
 
 ## 1. Scope
 
 Browser front ends and HTTP back ends on Cloudflare, with a SQL database when the project needs one.
-[The technology stack](../docs/stack.md#web-projects) has the short version.
+[The technology stack](../docs/stack.md#web-projects) has the short version, with a diagram.
 
-| Area | Decision |
-| --- | --- |
-| Hosting | One Cloudflare Worker serves the static files and the API; Wrangler runs and deploys it |
-| Database | Cloudflare D1 (SQLite), only when the project stores data |
-| Language | JavaScript modules, type-checked by `tsc` with `checkJs` |
-| Front end | No framework |
-| Server framework | None. Hono, Better Auth and Drizzle belong to the iOS template's `Edge/`, not to this profile |
-| Format and lint | Biome |
-| Tests | The Node test runner; Playwright for L5 |
+**New projects SHOULD use the preferred stack.** Existing projects keep theirs, and MAY move a screen to the preferred
+stack when it needs significant changes (see [Moving an existing project](#moving-an-existing-project)).
 
-Still open. The web template settles these once and records them in its ADRs; an app repo does not re-decide them:
+| Area | New projects (preferred) | Existing projects |
+| --- | --- | --- |
+| Hosting | One Cloudflare Worker serves everything; Wrangler runs and deploys it | Same |
+| Database | Cloudflare D1 (SQLite), only when the project stores data | Same |
+| Language | TypeScript, `strict` | JavaScript modules, type-checked by `tsc` with `checkJs` |
+| Server | Hono, returning HTML pages and fragments | No framework, returning JSON |
+| Front end | HTMX, with Alpine.js for small browser state; no single-page-app framework | Plain JavaScript, no framework |
+| Styling | Tailwind with the Equilux theme | Plain CSS |
+| Sign-in and queries | Better Auth and Drizzle, only when needed | Their own code |
+| Package manager | pnpm | pnpm; one repository still uses npm and switches at its next significant change |
+| Format and lint | Biome | Same |
+| Tests | The Node test runner; Playwright for L5 | Same |
 
-- **Package manager.** This profile says pnpm, and so does the iOS template. One web repository still uses npm.
-- **Language for new projects.** Both repositories use checked JavaScript; the iOS template's server uses TypeScript.
+Still open: Hono's `html` helper or JSX for templates. The first project on the preferred stack settles this and
+records it in its ADRs; later apps do not re-decide it.
+
+### HTMX rules
+
+- **A fragment route is a route.** It has its own authorization check and its own row in the authorization matrix.
+  A page that checks access does not protect the fragments it loads.
+- **No `unsafe-eval` in the security headers.** Use Alpine's CSP build, and set HTMX's `allowEval` and `allowScriptTags`
+  to `false`. Serve HTMX and Alpine from our own origin, not a CDN.
+- **Keep private pages out of browser storage.** HTMX saves recent pages there by default. Set `historyCacheSize` to `0`
+  in any app that shows private data.
+- **Escape by default.** Never pass user input to a template's raw-HTML escape hatch.
+- **Send `Vary: HX-Request`** when one address returns a full page or a fragment depending on who asks.
+- **Every screen has a real address** that works when opened directly or reloaded.
+- **Know the limits.** Drag-and-drop, rich text editing and offline use get an isolated script on that screen only.
+- **One folder per feature:** its routes, templates, logic, queries and tests sit together, and other features call only
+  what it exports.
+
+### Moving an existing project
+
+Move one screen at a time, never as a rewrite. Do it when a screen needs significant new or changed function; a small
+fix stays on the stack the screen already uses.
+
+1. Write tests that pin down what the screen does today, and see them pass.
+2. Move the screen's logic out of its JSON handler into a function that both versions can call.
+3. Add the HTML routes next to the JSON route, in the same Worker. No proxy or second deployment is needed.
+4. Switch the screen to the HTML routes, and keep the tests from step 1 green.
+5. Delete the browser code it replaced, and the JSON route if nothing else uses it.
+
+Keep each screen to one pull request, or a short series if it is large. The first one also adds the shared parts (Hono,
+HTMX, Alpine.js, the Tailwind build), so pick a small, low-risk screen for it.
 
 ## 2. Layer map
 
 | Layer | Tools | Location | Rules beyond Part 4 |
 | --- | --- | --- | --- |
-| L0 Static | Biome (format and lint); `tsc` with `noEmit` and `checkJs`; gitleaks; `pnpm audit` at `high` | Config at repo root | `// biome-ignore` and `@ts-expect-error` need a reason on the same line |
+| L0 Static | Biome (format and lint); `tsc` with `noEmit`, and `strict` (new projects) or `checkJs` (existing); gitleaks; `pnpm audit` at `high` | Config at repo root | `// biome-ignore` and `@ts-expect-error` need a reason on the same line |
 | L1 Unit | Node test runner (`node --test`) | `test/unit/**` | Inject the clock (`mock.timers` from `node:test`, or a clock parameter), never `Date.now()` in logic |
-| L2 Integration | Same runner; the real Worker handler called in-process (`worker.fetch(request, env)`) | `test/integration/**`, builders in `test/support/**` | Real database when there is one: in-memory SQLite (`node:sqlite`) behind the D1 interface, every migration applied; fake only third-party HTTP |
+| L2 Integration | Same runner; the real Worker handler called in-process (`worker.fetch(request, env)`) | `test/integration/**`, builders in `test/support/**` | Real database when there is one: in-memory SQLite (`node:sqlite`) behind the D1 interface, every migration applied; fake only third-party HTTP. HTMX routes: check the returned HTML, both as a full page and as a fragment (`HX-Request: true`) |
 | L3 Invariants | Same runner | `test/invariants/**` | Authorization matrix, unknown-field probe, canary egress scan, secret-leak and revocation tests (Part 5) |
 | L4 Deployment | Same runner | `test/deployment/**` | Scripts run against a temp dir and a fake HTTP server |
 | L5 E2E | Playwright (Chromium headless; mobile viewport if mobile-first) | `test/e2e/**` | `getByRole` / `getByLabel` only; trace and screenshot on failure |
@@ -51,7 +87,7 @@ Commands are package scripts (`package.json`), found by `.harness/run-contract.s
 | `format` / `format:check` | `biome format` | < 10 s |
 | `lint` | `biome lint --error-on-warnings` | < 30 s |
 | `typecheck` | `tsc` with `noEmit` | < 60 s |
-| `build` | Syntax check, then `wrangler deploy --dry-run` | |
+| `build` | Tailwind build (preferred stack) or syntax check (existing), then `wrangler deploy --dry-run` | |
 | `test:unit` | L1 | < 30 s |
 | `test:integration` | L2 + L3 | < 3 min |
 | `test:deployment` | L4 | < 1 min |
