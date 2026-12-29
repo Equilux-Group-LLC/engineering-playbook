@@ -16,7 +16,7 @@ the playbook delegates to them, and add rules.
 
 | Profile | Platform template | Status |
 | --- | --- | --- |
-| [`web.md`](web.md) | Not yet created | Draft, seeded from the playbook's defaults. Review rubric scored 6/6 on its seeded-defect test (2026-09-22). Cannot become Active until a web template exists |
+| [`web.md`](web.md) | Not yet created | Draft. Prefers server-rendered HTML with HTMX for new projects, untried so far ([ADR 0004](../docs/decisions/0004-server-rendered-web-stack.md)). Existing stack checked against the two web repositories (2026-12-28). Review rubric scored 6/6 on its seeded-defect test (2026-09-22). Cannot become Active until the first new web project becomes the template |
 | [`ios.md`](ios.md) | `Equilux-Group-LLC/ios-app-template` | Draft. Checked against the template at `59b2a9d` (2026-10-18); template work and the seeded-defect test outstanding ([ADR 0001](../docs/decisions/0001-profile-status-and-ios-initial-state.md)) |
 
 ## What a profile MUST define

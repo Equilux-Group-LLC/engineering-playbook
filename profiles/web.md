@@ -1,26 +1,91 @@
 # Profile: web
 
-Status: draft. Seeded from the playbook's defaults (Part 4 locations, the Part 7 JavaScript / TypeScript
-row, the Part 6 thresholds). There is no web platform template yet; the first one adopts this profile and
-fixes it where reality differs.
+Status: draft ([Profile status](README.md#profile-status)). It covers two stacks, and stays Draft because **there is no
+web platform template** ([ADR 0001](../docs/decisions/0001-profile-status-and-ios-initial-state.md)). The first new web
+project on the preferred stack will become the template
+([ADR 0004](../docs/decisions/0004-server-rendered-web-stack.md)).
+
+- **Preferred stack:** untried here. Neither web repository uses HTMX, Alpine.js or Tailwind yet.
+- **Existing stack:** checked on 2026-12-28 against the two web repositories that run this harness, `equilluxLLC` at
+  `0b187f6` and `nursing-calendar` at `16d7000`. Where they differ from this profile:
+  - Neither has the `mise.toml` pin, the `verify` skill, the `/run` recipe or a development deploy on merge.
+  - `equilluxLLC` has no development environment and no `verify:fast`, and uses npm.
+  - `nursing-calendar` has no Playwright layer and no trial deploy in `build`. It starts development deploys by hand, runs
+    its own versions of some shared pull request checks, and keeps its unit and integration tests in other folders.
+- **Seeded-defect test:** passed on 2026-09-22, before the shared review workflow existed, so it needs a new run.
 
 ## 1. Scope
 
-Browser front ends and HTTP back ends in JavaScript or TypeScript, with a SQL database. Choices marked "or"
-are settled once by the platform template and recorded in its ADRs; an app repo does not re-decide them.
+Browser front ends and HTTP back ends on Cloudflare, with a SQL database when the project needs one.
+[The technology stack](../docs/stack.md#web-projects) has the short version, with a diagram.
+
+**New projects SHOULD use the preferred stack.** Existing projects keep theirs, and MAY move a screen to the preferred
+stack when it needs significant changes (see [Moving an existing project](#moving-an-existing-project)).
+
+The "Existing projects" column, and the notes marked "existing" below, are for reference. They describe projects older
+than the template, so they do not count when this profile is checked against its template to become Active.
+
+| Area | New projects (preferred) | Existing projects |
+| --- | --- | --- |
+| Hosting | One Cloudflare Worker serves everything; Wrangler runs and deploys it | Same |
+| Database | Cloudflare D1 (SQLite), only when the project stores data | Same |
+| Language | TypeScript, `strict` | JavaScript modules, type-checked by `tsc` with `checkJs` |
+| Server | Hono, returning HTML pages and fragments | No framework, returning JSON |
+| Front end | HTMX, with Alpine.js for small browser state; no single-page-app framework | Plain JavaScript, no framework |
+| Styling | Tailwind with the Equilux theme | Plain CSS |
+| Sign-in and queries | Better Auth and Drizzle, only when needed | Their own code |
+| Package manager | pnpm | pnpm; one repository still uses npm and switches at its next significant change |
+| Format and lint | Biome | Same |
+| Tests | The Node test runner; Playwright for L5 | Same |
+
+Still open: Hono's `html` helper or JSX for templates. The first project on the preferred stack settles this and
+records it in its ADRs; later apps do not re-decide it.
+
+### HTMX rules
+
+- **A fragment route is a route.** It has its own authorization check and its own row in the authorization matrix.
+  A page that checks access does not protect the fragments it loads.
+- **Refuse changes sent from other sites.** HTMX sends ordinary form posts, which another website can trigger with a
+  signed-in person's cookies. Check where every request that changes data came from (Hono's `csrf` middleware does this),
+  set session cookies to `SameSite=Lax` or `Strict`, and never change data on a `GET`. An invariant test covers it.
+- **No `unsafe-eval` in the security headers.** Use Alpine's CSP build, and set HTMX's `allowEval` and `allowScriptTags`
+  to `false`. Set `includeIndicatorStyles` to `false` too, because HTMX otherwise adds an inline style that a strict
+  header blocks; put those styles in our own CSS. Serve HTMX and Alpine from our own origin, not a CDN.
+- **Keep private pages out of browser storage.** HTMX saves recent pages there by default. Set `historyCacheSize` to `0`
+  in any app that shows private data.
+- **Escape by default.** Never pass user input to a template's raw-HTML escape hatch.
+- **Send `Vary: HX-Request`** when one address returns a full page or a fragment depending on who asks.
+- **Every screen has a real address** that works when opened directly or reloaded.
+- **Know the limits.** Drag-and-drop, rich text editing and offline use get an isolated script on that screen only.
+- **One folder per feature:** its routes, templates, logic and queries sit together, and other features call only what it
+  exports. Tests stay under `test/`, as the [layer map](#2-layer-map) says.
+
+### Moving an existing project
+
+Move one screen at a time, never as a rewrite. Do it when a screen needs significant new or changed function; a small
+fix stays on the stack the screen already uses.
+
+1. Write tests that pin down what the screen does today, and see them pass.
+2. Move the screen's logic out of its JSON handler into a function that both versions can call.
+3. Add the HTML routes next to the JSON route, in the same Worker. No proxy or second deployment is needed.
+4. Switch the screen to the HTML routes, and keep the tests from step 1 green.
+5. Delete the browser code it replaced, and the JSON route if nothing else uses it.
+
+Keep each screen to one pull request, or a short series if it is large. The first one also adds the shared parts (Hono,
+HTMX, Alpine.js, the Tailwind build), so pick a small, low-risk screen for it.
 
 ## 2. Layer map
 
 | Layer | Tools | Location | Rules beyond Part 4 |
 | --- | --- | --- | --- |
-| L0 Static | Prettier or Biome (format); ESLint or Biome (lint); `tsc --noEmit` (or JSDoc + `checkJs`); gitleaks; `npm audit` / `pnpm audit` at `high` | Config at repo root | `// eslint-disable` and `@ts-expect-error` need a reason on the same line |
-| L1 Unit | Vitest or the Node test runner | Co-located `*.test.ts` or `test/unit/**` (pick one) | Inject the clock (`vi.useFakeTimers` or a clock parameter), never `Date.now()` in logic |
-| L2 Integration | Same runner; the real app handler called in-process (`app.request()`, `supertest` or `fetch` against an ephemeral port) | `test/integration/**`, builders in `test/support/**` | Real database: SQLite in-memory, Testcontainers Postgres or the platform's local emulator, every migration applied; fake only third-party HTTP |
+| L0 Static | Biome (format and lint); `tsc` with `noEmit`, and `strict` (new projects) or `checkJs` (existing); gitleaks; `pnpm audit` at `high` | Config at repo root | `// biome-ignore` and `@ts-expect-error` need a reason on the same line |
+| L1 Unit | Node test runner (`node --test`) | `test/unit/**` | Inject the clock (`mock.timers` from `node:test`, or a clock parameter), never `Date.now()` in logic |
+| L2 Integration | Same runner; the real Worker handler called in-process (`worker.fetch(request, env)`) | `test/integration/**`, builders in `test/support/**` | Real database when there is one: in-memory SQLite (`node:sqlite`) behind the D1 interface, every migration applied; fake only third-party HTTP. HTMX routes: check the returned HTML, both as a full page and as a fragment (`HX-Request: true`) |
 | L3 Invariants | Same runner | `test/invariants/**` | Authorization matrix, unknown-field probe, canary egress scan, secret-leak and revocation tests (Part 5) |
-| L4 Deployment | Same runner, or `bats` for shell | `test/deployment/**` | Scripts run against a temp dir and a fake HTTP server |
+| L4 Deployment | Same runner | `test/deployment/**` | Scripts run against a temp dir and a fake HTTP server |
 | L5 E2E | Playwright (Chromium headless; mobile viewport if mobile-first) | `test/e2e/**` | `getByRole` / `getByLabel` only; trace and screenshot on failure |
-| L6 Smoke | Playwright request context or `curl` script | `scripts/smoke-<env>.*` | Read-only; bounded retries |
-| L7 Release | The host's deploy CLI behind a manual GitHub Actions workflow | `.github/workflows/deploy-production.yml` | Backup or restore point before migrate |
+| L6 Smoke | Node or `curl` script | `scripts/smoke-<env>.*` | Read-only; bounded retries |
+| L7 Release | Wrangler behind a manual GitHub Actions workflow | A production deploy workflow in `.github/workflows/` | Backup or restore point before migrate |
 
 ## 3. Command map
 
@@ -29,16 +94,16 @@ Commands are package scripts (`package.json`), found by `.harness/run-contract.s
 | Command | Runs | Budget |
 | --- | --- | --- |
 | `setup` | Install pinned Node (mise), `pnpm install --frozen-lockfile`, `lefthook install`, copy `.env.example` | Once |
-| `format` / `format:check` | Prettier or Biome | < 10 s |
-| `lint` | ESLint or Biome, `--max-warnings 0` | < 30 s |
-| `typecheck` | `tsc --noEmit` | < 60 s |
-| `build` | The framework's production build | |
+| `format` / `format:check` | `biome format` | < 10 s |
+| `lint` | `biome lint --error-on-warnings` | < 30 s |
+| `typecheck` | `tsc` with `noEmit` | < 60 s |
+| `build` | Tailwind build (preferred stack) or syntax check (existing), then `wrangler deploy --dry-run` | |
 | `test:unit` | L1 | < 30 s |
 | `test:integration` | L2 + L3 | < 3 min |
 | `test:deployment` | L4 | < 1 min |
 | `test:e2e` | L5 | < 3 min |
 | `test` | L1 to L4 | |
-| `coverage` | `test` with V8 coverage, writes `coverage/lcov.info` | |
+| `coverage` | `node --test --experimental-test-coverage`, writes `coverage/lcov.info` | |
 | `verify:fast` | `format:check` → `lint` → `typecheck` → `test:unit` | **< 60 s** |
 | `verify` | `format:check` → `lint` → `typecheck` → `build` → `coverage` | **< 5 min** (playbook default) |
 | `smoke:<env>` | L6 | < 2 min |
@@ -48,7 +113,7 @@ Commands are package scripts (`package.json`), found by `.harness/run-contract.s
 | Gate | Where |
 | --- | --- |
 | 0 Agent self-check | `.claude/skills/verify/SKILL.md` (copied from `templates/claude/skills/verify/`), before every commit |
-| 1 Pre-commit | lefthook: formatter on staged files, lint on staged files, `gitleaks protect --staged` |
+| 1 Pre-commit | lefthook: formatter on staged files, lint on staged files, `gitleaks git --staged` |
 | 2 Pre-push | lefthook: `verify` |
 | 3 Pull request | GitHub-hosted Ubuntu: the shared `secret-scan`, `verify`, `tests-changed`, `issue-link` and `ai-review` workflows; `test:e2e` as its own job |
 | 4 Deploy | GitHub Actions: development on merge; production manual (Part 6) |
@@ -99,9 +164,10 @@ reviewer MUST flag each seed as BLOCKER.
 
 ## 10. Local setup
 
-Playbook Part 10, plus: Node pinned in `mise.toml`, pnpm via Corepack or mise, Docker Desktop or OrbStack only
-if Testcontainers is used, `pnpm exec playwright install chromium` in `setup`.
+Playbook Part 10, plus: Node pinned in `mise.toml`, pnpm via mise, `lefthook` and `gitleaks` from Homebrew, and
+`pnpm exec playwright install chromium` in `setup`.
 
 ## 11. Superseded guidance
 
-None yet.
+Earlier versions of this profile offered Prettier, ESLint, Vitest, Testcontainers, `supertest` and `bats`. Neither
+repository uses them, so don't add them.

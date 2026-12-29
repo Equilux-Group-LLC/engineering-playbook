@@ -420,6 +420,12 @@ for res in "$root"/profiles/*/seeded-defect-test.md; do
 done
 [[ -n "$(ls "$root"/profiles/web/results/*.md 2>/dev/null)" ]] && ok "profiles: web has a recorded seeded-defect result" || bad "profiles: web has a recorded seeded-defect result"
 
+# README.md repeats the first diagram of docs/stack.md; the two must not drift apart.
+first_diagram() { awk '/^```mermaid$/{on=1} on{print} on&&/^```$/{exit}' "$1"; }
+[[ -n "$(first_diagram "$root/docs/stack.md")" && "$(first_diagram "$root/README.md")" == "$(first_diagram "$root/docs/stack.md")" ]] \
+  && ok "stack: README.md shows the same request diagram as docs/stack.md" \
+  || bad "stack: README.md shows the same request diagram as docs/stack.md" "copy the first diagram of docs/stack.md to README.md"
+
 # ---- review-rubric.sh ----
 rr() { bash "$root/scripts/review-rubric.sh" "$root" "$1"; }
 out="$(rr base 2>&1)"; st=$?

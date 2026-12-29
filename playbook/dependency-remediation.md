@@ -8,6 +8,7 @@ This is the procedure for a Dependabot alert or update in a repository that foll
 playbook. Part 4 of the [testing harness playbook](testing-harness-playbook.md) holds the two short rules
 ("Dependency updates"); this runbook is the long form. The scope is the Cloudflare Worker (`Edge/`) and Swift
 package dependencies of the template family: `ios-app-template`, `caregiverApp`, `secret-agent-man`.
+[The technology stack](../docs/stack.md) says what each main dependency does and what an update to it can affect.
 
 ## The shape of the work
 
