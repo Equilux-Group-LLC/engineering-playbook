@@ -388,6 +388,11 @@ unpinned="$(cd "$root" && grep -nE '^[[:space:]]*(-[[:space:]]+)?uses:' .github/
   | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)"
 [[ -z "$unpinned" ]] && ok "workflows: third-party actions pinned to commit SHAs" \
   || bad "workflows: third-party actions pinned to commit SHAs" "pin to a full SHA with '# vX.Y.Z': ${unpinned//$'\n'/; }"
+# A bump must reach every copy of an action: v1.13.2 moved verify.yml to mise-action 5.8.0 and left two workflows behind.
+split="$(cd "$root" && grep -rhoE 'uses:[[:space:]]+[^./[:space:]][^@[:space:]]*@[0-9a-f]{40}' .github/workflows templates dotgithub \
+  | awk '{print $2}' | sort -u | cut -d@ -f1 | uniq -d | tr '\n' ' ')"
+[[ -z "$split" ]] && ok "workflows: each action is pinned to one SHA everywhere" \
+  || bad "workflows: each action is pinned to one SHA everywhere" "more than one SHA: $split(git grep it and move every use together)"
 missing="$(grep -o '"[^"]*"' <(awk 'n >= 2; /^---$/ { n++ }' "$root/skills/dependency-remediation/SKILL.md") | tr -d '"' | while IFS= read -r h; do sed -E 's/^#+ ([0-9]+\. )?//' "$root/playbook/dependency-remediation.md" | grep -xF "$h" >/dev/null || echo "$h"; done)"
 [[ -f "$root/skills/dependency-remediation/SKILL.md" && -z "$missing" ]] && ok "skill: dependency-remediation names real runbook sections" \
   || bad "skill: dependency-remediation names real runbook sections" "not in the runbook: ${missing:-SKILL.md missing}"
