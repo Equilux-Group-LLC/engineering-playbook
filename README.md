@@ -19,6 +19,7 @@ The two `.github` repositories ([org](https://github.com/Equilux-Group-LLC/.gith
 | [`playbook/testing-harness-playbook.md`](playbook/testing-harness-playbook.md) | **The playbook.** Canonical, technology-agnostic testing architecture and agent instructions |
 | [`playbook/dependency-remediation.md`](playbook/dependency-remediation.md) | **Runbook** for Dependabot alerts: overrides, floor tests, grouping, Swift lock, template-first merge order, CI triage, deploy |
 | [`profiles/`](profiles) | Platform profiles (`web`, `ios`): the tools, time budgets, coverage floors, rubric additions and seed defects that implement the playbook on each platform |
+| [`docs/stack.md`](docs/stack.md) | **The tech stack**: diagrams, and what each main dependency does |
 | [`docs/decisions/`](docs/decisions) | Decision records for this repository (for example what moves a profile from Draft to Active) |
 | [`docs/downstream-repos.yml`](docs/downstream-repos.yml) | The apps that receive template updates; the template's sync workflow reads it at run time (checked by `scripts/check-downstream-repos.sh`) |
 | [`.github/workflows/`](.github/workflows) | Reusable workflows: `secret-scan`, `verify`, `tests-changed`, `issue-link`, `ai-review`, `conformance`, `quick-checks` (four of those in one job, for private repositories) (plus this repo's own `self-test`, `pr-issue-link` and `release`) |
@@ -30,6 +31,37 @@ The two `.github` repositories ([org](https://github.com/Equilux-Group-LLC/.gith
 | [`scripts/`](scripts) | `install-local.sh` (Mac), `bootstrap-repo.sh` (per project), `sync-dotgithub.sh`, `guard-test-weakening.sh` (Claude Code hook), `check-conformance.sh`, `check-downstream-repos.sh`, CI helpers |
 | [`AGENTS.md`](AGENTS.md) | Rules for agents working in this repository, including issue auto-close keywords |
 | [`test/`](test) | Self-tests for every script (`bash test/run.sh`) |
+
+## Tech stack
+
+Our iPhone apps talk to a small server on Cloudflare. This is how a request travels:
+
+```mermaid
+flowchart LR
+  subgraph phone["iPhone app (Swift)"]
+    app["SwiftUI app"]
+  end
+  subgraph worker["Edge/ server: Cloudflare Worker (TypeScript)"]
+    hono["Hono<br/>routes and shared checks"]
+    auth["Better Auth<br/>sign-in and sessions"]
+    handlers["Route handlers<br/>Zod checks the input"]
+    drizzle["Drizzle<br/>database queries"]
+  end
+  d1[("Cloudflare D1<br/>database")]
+  apple["Apple<br/>Sign in with Apple"]
+
+  app -->|"gets a sign-in token"| apple
+  app -->|HTTPS| hono
+  hono -->|"/api/auth/*"| auth
+  hono -->|"other /api routes"| handlers
+  handlers -->|"account deletion"| apple
+  auth --> drizzle
+  handlers --> drizzle
+  drizzle --> d1
+```
+
+[`docs/stack.md`](docs/stack.md) explains each part in plain language, how a change reaches users, and what the web
+projects use instead.
 
 ## Set up, once per place
 

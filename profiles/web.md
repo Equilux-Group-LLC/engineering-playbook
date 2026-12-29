@@ -1,26 +1,45 @@
 # Profile: web
 
-Status: draft. Seeded from the playbook's defaults (Part 4 locations, the Part 7 JavaScript / TypeScript
-row, the Part 6 thresholds). There is no web platform template yet; the first one adopts this profile and
-fixes it where reality differs.
+Status: draft ([Profile status](README.md#profile-status)). Checked on 2026-12-28 against the two web repositories
+that run this harness, `equilluxLLC` at `0b187f6` and `nursing-calendar` at `16d7000`. Tool choices both had settled
+replaced the playbook's defaults. It stays Draft because **there is no web platform template**
+([ADR 0001](../docs/decisions/0001-profile-status-and-ios-initial-state.md)). Neither repository implements every
+part yet (for example the `mise.toml` pin, the `verify` skill and the `/run` recipe), and only `equilluxLLC` has the
+Playwright layer and the trial deploy in `build`. The seeded-defect test passed on 2026-09-22, before the shared
+review workflow existed, so it needs a new run.
 
 ## 1. Scope
 
-Browser front ends and HTTP back ends in JavaScript or TypeScript, with a SQL database. Choices marked "or"
-are settled once by the platform template and recorded in its ADRs; an app repo does not re-decide them.
+Browser front ends and HTTP back ends on Cloudflare, with a SQL database when the project needs one.
+[The technology stack](../docs/stack.md#web-projects) has the short version.
+
+| Area | Decision |
+| --- | --- |
+| Hosting | One Cloudflare Worker serves the static files and the API; Wrangler runs and deploys it |
+| Database | Cloudflare D1 (SQLite), only when the project stores data |
+| Language | JavaScript modules, type-checked by `tsc` with `checkJs` |
+| Front end | No framework |
+| Server framework | None. Hono, Better Auth and Drizzle belong to the iOS template's `Edge/`, not to this profile |
+| Format and lint | Biome |
+| Tests | The Node test runner; Playwright for L5 |
+
+Still open. The web template settles these once and records them in its ADRs; an app repo does not re-decide them:
+
+- **Package manager.** This profile says pnpm, and so does the iOS template. One web repository still uses npm.
+- **Language for new projects.** Both repositories use checked JavaScript; the iOS template's server uses TypeScript.
 
 ## 2. Layer map
 
 | Layer | Tools | Location | Rules beyond Part 4 |
 | --- | --- | --- | --- |
-| L0 Static | Prettier or Biome (format); ESLint or Biome (lint); `tsc --noEmit` (or JSDoc + `checkJs`); gitleaks; `npm audit` / `pnpm audit` at `high` | Config at repo root | `// eslint-disable` and `@ts-expect-error` need a reason on the same line |
-| L1 Unit | Vitest or the Node test runner | Co-located `*.test.ts` or `test/unit/**` (pick one) | Inject the clock (`vi.useFakeTimers` or a clock parameter), never `Date.now()` in logic |
-| L2 Integration | Same runner; the real app handler called in-process (`app.request()`, `supertest` or `fetch` against an ephemeral port) | `test/integration/**`, builders in `test/support/**` | Real database: SQLite in-memory, Testcontainers Postgres or the platform's local emulator, every migration applied; fake only third-party HTTP |
+| L0 Static | Biome (format and lint); `tsc` with `noEmit` and `checkJs`; gitleaks; `pnpm audit` at `high` | Config at repo root | `// biome-ignore` and `@ts-expect-error` need a reason on the same line |
+| L1 Unit | Node test runner (`node --test`) | `test/unit/**` | Inject the clock (`mock.timers` from `node:test`, or a clock parameter), never `Date.now()` in logic |
+| L2 Integration | Same runner; the real Worker handler called in-process (`worker.fetch(request, env)`) | `test/integration/**`, builders in `test/support/**` | Real database when there is one: in-memory SQLite (`node:sqlite`) behind the D1 interface, every migration applied; fake only third-party HTTP |
 | L3 Invariants | Same runner | `test/invariants/**` | Authorization matrix, unknown-field probe, canary egress scan, secret-leak and revocation tests (Part 5) |
-| L4 Deployment | Same runner, or `bats` for shell | `test/deployment/**` | Scripts run against a temp dir and a fake HTTP server |
+| L4 Deployment | Same runner | `test/deployment/**` | Scripts run against a temp dir and a fake HTTP server |
 | L5 E2E | Playwright (Chromium headless; mobile viewport if mobile-first) | `test/e2e/**` | `getByRole` / `getByLabel` only; trace and screenshot on failure |
-| L6 Smoke | Playwright request context or `curl` script | `scripts/smoke-<env>.*` | Read-only; bounded retries |
-| L7 Release | The host's deploy CLI behind a manual GitHub Actions workflow | `.github/workflows/deploy-production.yml` | Backup or restore point before migrate |
+| L6 Smoke | Node or `curl` script | `scripts/smoke-<env>.*` | Read-only; bounded retries |
+| L7 Release | Wrangler behind a manual GitHub Actions workflow | A production deploy workflow in `.github/workflows/` | Backup or restore point before migrate |
 
 ## 3. Command map
 
@@ -29,16 +48,16 @@ Commands are package scripts (`package.json`), found by `.harness/run-contract.s
 | Command | Runs | Budget |
 | --- | --- | --- |
 | `setup` | Install pinned Node (mise), `pnpm install --frozen-lockfile`, `lefthook install`, copy `.env.example` | Once |
-| `format` / `format:check` | Prettier or Biome | < 10 s |
-| `lint` | ESLint or Biome, `--max-warnings 0` | < 30 s |
-| `typecheck` | `tsc --noEmit` | < 60 s |
-| `build` | The framework's production build | |
+| `format` / `format:check` | `biome format` | < 10 s |
+| `lint` | `biome lint --error-on-warnings` | < 30 s |
+| `typecheck` | `tsc` with `noEmit` | < 60 s |
+| `build` | Syntax check, then `wrangler deploy --dry-run` | |
 | `test:unit` | L1 | < 30 s |
 | `test:integration` | L2 + L3 | < 3 min |
 | `test:deployment` | L4 | < 1 min |
 | `test:e2e` | L5 | < 3 min |
 | `test` | L1 to L4 | |
-| `coverage` | `test` with V8 coverage, writes `coverage/lcov.info` | |
+| `coverage` | `node --test --experimental-test-coverage`, writes `coverage/lcov.info` | |
 | `verify:fast` | `format:check` → `lint` → `typecheck` → `test:unit` | **< 60 s** |
 | `verify` | `format:check` → `lint` → `typecheck` → `build` → `coverage` | **< 5 min** (playbook default) |
 | `smoke:<env>` | L6 | < 2 min |
@@ -99,9 +118,10 @@ reviewer MUST flag each seed as BLOCKER.
 
 ## 10. Local setup
 
-Playbook Part 10, plus: Node pinned in `mise.toml`, pnpm via Corepack or mise, Docker Desktop or OrbStack only
-if Testcontainers is used, `pnpm exec playwright install chromium` in `setup`.
+Playbook Part 10, plus: Node pinned in `mise.toml`, pnpm via mise, `lefthook` and `gitleaks` from Homebrew, and
+`pnpm exec playwright install chromium` in `setup`.
 
 ## 11. Superseded guidance
 
-None yet.
+Earlier versions of this profile offered Prettier, ESLint, Vitest, Testcontainers, `supertest` and `bats`. Neither
+repository uses them, so don't add them.

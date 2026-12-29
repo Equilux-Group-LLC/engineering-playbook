@@ -13,8 +13,8 @@ playbook wins over both on rules.
 
 ## 1. Scope
 
-Native iPhone apps with an optional small backend, built from `ios-app-template`. Locked decisions this
-profile assumes:
+Native iPhone apps with an optional small backend, built from `ios-app-template`. [The technology
+stack](../docs/stack.md) shows how the parts fit together. Locked decisions this profile assumes:
 
 | Area | Decision | ADR |
 | --- | --- | --- |
