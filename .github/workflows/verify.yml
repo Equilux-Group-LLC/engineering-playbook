@@ -113,13 +113,13 @@ jobs:
     steps:
       # A pull_request event checks out the test merge commit, whose first parent is the base branch, so the
       # diff between them is exactly what merging the PR changes.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           path: repo
 
       - name: Check out harness toolkit
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Equilux-Group-LLC/engineering-playbook
           ref: ${{ inputs.toolkit-ref }}
@@ -168,13 +168,13 @@ jobs:
           echo "Verify skipped: $REASON" >> "$GITHUB_STEP_SUMMARY"
 
       - if: env.SKIP != 'true'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Check out harness toolkit
         if: env.SKIP != 'true'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Equilux-Group-LLC/engineering-playbook
           ref: ${{ inputs.toolkit-ref }}
@@ -273,12 +273,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Check out harness toolkit
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Equilux-Group-LLC/engineering-playbook
           ref: ${{ inputs.toolkit-ref }}
@@ -333,7 +333,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out harness toolkit
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Equilux-Group-LLC/engineering-playbook
           ref: ${{ inputs.toolkit-ref }}
