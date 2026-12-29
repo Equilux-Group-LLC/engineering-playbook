@@ -42,7 +42,8 @@ In words:
 3. Requests under `/api/auth/` go to **Better Auth**, which checks the Apple token and creates the session.
 4. Every other `/api` request must pass a rate limit and have a signed-in session before it reaches its own handler.
    **Zod** checks the data that was sent.
-5. Handlers and Better Auth both read and write the **D1** database through **Drizzle**.
+5. Handlers and Better Auth both read and write the **D1** database through **Drizzle**. The rate limiter and the health
+   check query D1 directly.
 6. When someone deletes their account, the server also asks Apple to cancel the app's access.
 
 There is also one public address, `/healthz`, which reports whether the server is up.
@@ -63,7 +64,7 @@ runs on the server, never in the Swift app. New web projects use it too ([below]
 | [Cloudflare D1](https://developers.cloudflare.com/d1/) | The database (SQLite) | Yes | Stored data and migrations |
 | [Hono](https://hono.dev) | Routes requests, runs shared checks, handles errors | Yes | Every request |
 | [Better Auth](https://better-auth.com) (with its passkey and Drizzle packages) | Sign-in, sessions and passkeys | Yes | Who can sign in, and the sign-in tables |
-| [Drizzle ORM](https://orm.drizzle.team) | Typed database queries | Yes | Every read and write |
+| [Drizzle ORM](https://orm.drizzle.team) | Typed database queries | Yes | Nearly every read and write; the rate limiter and the health check query D1 directly |
 | [Zod](https://zod.dev) | Checks that incoming data has the right shape | Yes | What the server accepts or refuses |
 | [jose](https://github.com/panva/jose) | Signs the token our server uses with Apple | Yes | Account deletion |
 | Wrangler | Runs the server locally and deploys it | No | Local development, tests and deploys |

@@ -7,8 +7,11 @@ project on the preferred stack will become the template
 
 - **Preferred stack:** untried here. Neither web repository uses HTMX, Alpine.js or Tailwind yet.
 - **Existing stack:** checked on 2026-12-28 against the two web repositories that run this harness, `equilluxLLC` at
-  `0b187f6` and `nursing-calendar` at `16d7000`. Neither implements every part yet (for example the `mise.toml` pin, the
-  `verify` skill and the `/run` recipe), and only `equilluxLLC` has the Playwright layer and the trial deploy in `build`.
+  `0b187f6` and `nursing-calendar` at `16d7000`. Where they differ from this profile:
+  - Neither has the `mise.toml` pin, the `verify` skill, the `/run` recipe or a development deploy on merge.
+  - `equilluxLLC` has no development environment and no `verify:fast`, and uses npm.
+  - `nursing-calendar` has no Playwright layer and no trial deploy in `build`. It starts development deploys by hand, runs
+    its own versions of some shared pull request checks, and keeps its unit and integration tests in other folders.
 - **Seeded-defect test:** passed on 2026-09-22, before the shared review workflow existed, so it needs a new run.
 
 ## 1. Scope
@@ -18,6 +21,9 @@ Browser front ends and HTTP back ends on Cloudflare, with a SQL database when th
 
 **New projects SHOULD use the preferred stack.** Existing projects keep theirs, and MAY move a screen to the preferred
 stack when it needs significant changes (see [Moving an existing project](#moving-an-existing-project)).
+
+The "Existing projects" column, and the notes marked "existing" below, are for reference. They describe projects older
+than the template, so they do not count when this profile is checked against its template to become Active.
 
 | Area | New projects (preferred) | Existing projects |
 | --- | --- | --- |
@@ -39,16 +45,20 @@ records it in its ADRs; later apps do not re-decide it.
 
 - **A fragment route is a route.** It has its own authorization check and its own row in the authorization matrix.
   A page that checks access does not protect the fragments it loads.
+- **Refuse changes sent from other sites.** HTMX sends ordinary form posts, which another website can trigger with a
+  signed-in person's cookies. Check where every request that changes data came from (Hono's `csrf` middleware does this),
+  set session cookies to `SameSite=Lax` or `Strict`, and never change data on a `GET`. An invariant test covers it.
 - **No `unsafe-eval` in the security headers.** Use Alpine's CSP build, and set HTMX's `allowEval` and `allowScriptTags`
-  to `false`. Serve HTMX and Alpine from our own origin, not a CDN.
+  to `false`. Set `includeIndicatorStyles` to `false` too, because HTMX otherwise adds an inline style that a strict
+  header blocks; put those styles in our own CSS. Serve HTMX and Alpine from our own origin, not a CDN.
 - **Keep private pages out of browser storage.** HTMX saves recent pages there by default. Set `historyCacheSize` to `0`
   in any app that shows private data.
 - **Escape by default.** Never pass user input to a template's raw-HTML escape hatch.
 - **Send `Vary: HX-Request`** when one address returns a full page or a fragment depending on who asks.
 - **Every screen has a real address** that works when opened directly or reloaded.
 - **Know the limits.** Drag-and-drop, rich text editing and offline use get an isolated script on that screen only.
-- **One folder per feature:** its routes, templates, logic, queries and tests sit together, and other features call only
-  what it exports.
+- **One folder per feature:** its routes, templates, logic and queries sit together, and other features call only what it
+  exports. Tests stay under `test/`, as the [layer map](#2-layer-map) says.
 
 ### Moving an existing project
 
@@ -103,7 +113,7 @@ Commands are package scripts (`package.json`), found by `.harness/run-contract.s
 | Gate | Where |
 | --- | --- |
 | 0 Agent self-check | `.claude/skills/verify/SKILL.md` (copied from `templates/claude/skills/verify/`), before every commit |
-| 1 Pre-commit | lefthook: formatter on staged files, lint on staged files, `gitleaks protect --staged` |
+| 1 Pre-commit | lefthook: formatter on staged files, lint on staged files, `gitleaks git --staged` |
 | 2 Pre-push | lefthook: `verify` |
 | 3 Pull request | GitHub-hosted Ubuntu: the shared `secret-scan`, `verify`, `tests-changed`, `issue-link` and `ai-review` workflows; `test:e2e` as its own job |
 | 4 Deploy | GitHub Actions: development on merge; production manual (Part 6) |
