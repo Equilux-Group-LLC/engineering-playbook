@@ -664,6 +664,16 @@ ungated = [s.get("name", s.get("uses")) for s in rest if not s.get("if", "").sta
 assert not ungated, "steps that ignore SKIP: %s" % ungated'
 python3 -c "$verify_skip" "$vw" 2>"$work/vskip.log" \
   && ok "verify: skip path reports success, fails safe and gates every step" || bad "verify: skip path reports success, fails safe and gates every step" "$(tail -1 "$work/vskip.log")"
+# setup-node 5+ caches npm by itself when the root package.json names npm, and fails without a root lockfile. The lockfile
+# may be absent or under edge-path, so only the `cache` input may turn caching on.
+node_cache='import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+found = [(j, s) for j in jobs for s in jobs[j]["steps"] if s.get("uses", "").startswith("actions/setup-node@")]
+assert {j for j, _ in found} == {"verify", "edge"}, [j for j, _ in found]
+on = [j for j, s in found if s["with"].get("package-manager-cache") is not False]
+assert not on, "setup-node may cache by itself in: %s" % on'
+python3 -c "$node_cache" "$vw" 2>"$work/nodecache.log" \
+  && ok "verify: setup-node never turns on npm caching by itself" || bad "verify: setup-node never turns on npm caching by itself" "$(tail -1 "$work/nodecache.log")"
 # Issue #31: path-filtered jobs behind one aggregate check that can never be left out of a run.
 verify_scopes='import sys, yaml
 wf = yaml.safe_load(open(sys.argv[1]))
