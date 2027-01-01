@@ -6,6 +6,9 @@ approval, per repository.
 **Decision D1 (2026-12-06): stay on the GitHub Free tier.** Sections 4 to 7 therefore stay *dormant*: they apply only
 if the plan changes. Section 9 is the plan that works on Free, and it replaces what the table in section 1 says about
 option c: C4 and workstream D go ahead in a form that needs no paid plan.
+**Update (2027-01-01):** `nursing-calendar` moved from `caobhin` to `Equilux-Group-LLC`, which is also on the Free plan,
+so D1 and its effect are unchanged. Where section 1 treats it as a personal repo, read it as an org repo: option b would
+now cover it too, and option a would not need a paid plan for `caobhin`.
 **Date:** 2026-12-06 (state read with read-only `gh api` calls on this date)
 **Related:** Equilux-Group-LLC/engineering-playbook#28 (epic), #31 (workstream C); depends on task C1 (the
 aggregate `PR Checks` job in the shared `verify.yml`); unblocks C4 and workstream D.
@@ -42,7 +45,7 @@ changes. Before relying on any of it, re-run the "verify the plan" step in secti
 | Equilux-Group-LLC/secret-agent-man | `main` | Not readable (403) | None enforceable | no | yes |
 | Equilux-Group-LLC/equilluxLLC | `main` | Not readable (403) | None enforceable | no | yes |
 | Equilux-Group-LLC/engineering-playbook | `main` | Ruleset "protect main" (id 24399235), active; no legacy protection | `Lint and test toolkit`, `secrets / Secret scan (gitleaks)`, `PR closes its issue`; `strict: true` | **yes** | yes |
-| caobhin/nursing-calendar | **`develop`** (`main` also exists; PRs target `develop`) | Not readable (403) | None enforceable | no | yes |
+| Equilux-Group-LLC/nursing-calendar | **`develop`** (`main` also exists; PRs target `develop`) | Not readable (403) | None enforceable | no | yes |
 
 `engineering-playbook` also has two tag rulesets ("Immutable version tags", "Protect major tags"). Its "protect main"
 bypass actors are `OrganizationAdmin` and repository role 5 (admin), both with mode `pull_request`, and it requires
@@ -86,7 +89,7 @@ If the aggregate should cover `secrets`, `issue-link` and `tests-changed`, C1 mu
 does not, add those three as additional required checks (each is an always-running workflow; verify that before
 requiring it). This is an open question for C1: **Q1.**
 
-### 4.2 Ruleset JSON (the four org repos, `main`)
+### 4.2 Ruleset JSON (the four private org repos on `main`)
 
 Rulesets over legacy protection: `engineering-playbook` already uses them, they can bypass per actor, and they stack.
 Save as `ruleset.json`; replace `CHECK_CONTEXT` with the observed name from section 3.
@@ -134,11 +137,10 @@ Apply (one repo at a time, after approval):
 gh api -X POST repos/Equilux-Group-LLC/<repo>/rulesets --input ruleset.json
 ```
 
-### 4.3 `nursing-calendar` (personal repo, target `develop`)
+### 4.3 `nursing-calendar` (target `develop`)
 
-Same JSON, with two changes: `"include": ["refs/heads/develop"]` (not `~DEFAULT_BRANCH`, so it is explicit, and a
-second ruleset for `refs/heads/main` can be added later), and remove the `OrganizationAdmin` bypass actor (it is not
-an org repo; keep the `RepositoryRole` 5 actor). Until the repo adopts the shared `verify.yml`, require
+Same JSON, with one change: `"include": ["refs/heads/develop"]` (not `~DEFAULT_BRANCH`, so it is explicit, and a
+second ruleset for `refs/heads/main` can be added later). Until the repo adopts the shared `verify.yml`, require
 `Verify (build / lint / tests)` directly. Check first that this job always runs on PRs to `develop` (look for a
 `paths:` filter in its workflow). Required context must be exactly the name in section 3.
 
@@ -149,7 +151,7 @@ aggregate, replace the three checks with it. Out of scope here.
 
 ### 4.5 `strict` (require branches to be up to date)
 
-Proposal: `strict_required_status_checks_policy: false` on the four org repos and `nursing-calendar`; keep `true`
+Proposal: `strict_required_status_checks_policy: false` on the five private org repos; keep `true`
 on the playbook as it is.
 
 Why not `true` there: with it on, every merge makes each other open PR "out of date", and GitHub will not let it merge
@@ -213,7 +215,7 @@ gh api -X DELETE repos/<owner>/<repo>/rulesets/$id                         # ful
 ```
 
 One per repo: `Equilux-Group-LLC/ios-app-template`, `Equilux-Group-LLC/secret-agent-man`,
-`Equilux-Group-LLC/caregiverApp`, `Equilux-Group-LLC/equilluxLLC`, `caobhin/nursing-calendar`. For
+`Equilux-Group-LLC/caregiverApp`, `Equilux-Group-LLC/equilluxLLC`, `Equilux-Group-LLC/nursing-calendar`. For
 `engineering-playbook` no change is applied, so no rollback. If a PR is already stuck, an admin can merge it with
 the bypass (mode `pull_request`) before the ruleset is changed.
 

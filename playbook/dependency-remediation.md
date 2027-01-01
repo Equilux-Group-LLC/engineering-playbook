@@ -114,7 +114,7 @@ end-to-end flow.
 | `ios-app-template` | weekly, `/Edge`, limit 5: the source of routine bumps | see below | `better-auth`, `cloudflare` |
 | `caregiverApp`, `secret-agent-man` | off for `/Edge` (`open-pull-requests-limit: 0`) | on | the same two |
 | `equilluxLLC` | off (limit 0) | on | `cloudflare-toolchain`: `wrangler` with `@cloudflare/workers-types` |
-| `caobhin/nursing-calendar` (PRs target `develop`) | weekly, `/`, limit 5 | on | `better-auth`, `cloudflare` |
+| `nursing-calendar` (PRs target `develop`) | weekly, `/`, limit 5 | on | `better-auth`, `cloudflare` |
 
 In the template family, `better-auth` holds `better-auth`, `@better-auth/*` and `auth`; `cloudflare` holds `wrangler`,
 `@cloudflare/*`, `vitest` and `@vitest/*`. The template and both apps also get weekly `github-actions` and Swift

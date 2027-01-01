@@ -46,7 +46,7 @@ DEFAULT_REPOS = [
     "Equilux-Group-LLC/caregiverApp",
     "Equilux-Group-LLC/secret-agent-man",
     "Equilux-Group-LLC/equilluxLLC",
-    "caobhin/nursing-calendar",
+    "Equilux-Group-LLC/nursing-calendar",
 ]
 ALERT_STATES = "open,fixed,dismissed,auto_dismissed"  # "state=all" is not valid: the API returns [] for it
 LOCKFILES = ("pnpm-lock.yaml", "package-lock.json")
