@@ -11,4 +11,14 @@ Let that close issues; never close one by hand for work that is merging.
 - One keyword per issue: `Closes #4, closes #5`, not `Closes #4, #5`.
 - Before opening a PR, confirm it targets the default branch and its description and a commit carry `Closes #N`.
 - A project's own AGENTS.md / CLAUDE.md rules take precedence over this block.
+
+## Which repository an Issue goes in (all projects)
+
+- File it where the files that must change to close it live.
+- A problem in the playbook's workflows, templates, scripts or text goes in
+  Equilux-Group-LLC/engineering-playbook, even if found while working elsewhere.
+- Adopting or configuring the playbook in an app stays in that app's repository.
+- If both need work, file two Issues. The app's links to the upstream one.
+- The playbook is public: no private repo details, data or links to private
+  content that the reader needs. Show the user the draft before filing there.
 <!-- END equilux-issue-linking -->
