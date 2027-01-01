@@ -25,7 +25,7 @@
 # by hand, and the app keeps whatever it already received.
 #
 # Repositories that are not template-derived (no `.equilux.yml` naming the template) do not belong
-# here, for example Equilux-Group-LLC/equilluxLLC (website) and caobhin/nursing-calendar.
+# here, for example Equilux-Group-LLC/equilluxLLC (website) and Equilux-Group-LLC/nursing-calendar.
 template: Equilux-Group-LLC/ios-app-template
 repos:
   - repo: Equilux-Group-LLC/caregiverApp
