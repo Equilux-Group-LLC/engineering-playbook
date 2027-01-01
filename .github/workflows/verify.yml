@@ -208,11 +208,12 @@ jobs:
 
       - name: Set up Node.js
         if: env.SKIP != 'true' && steps.tc.outputs.mise != 'true' && steps.tc.outputs.node == 'true'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ${{ steps.tc.outputs.node-file }}
           node-version: ${{ steps.tc.outputs.node-file == '' && '22' || '' }}
           cache: ${{ steps.tc.outputs.cache }}
+          package-manager-cache: false   # only `cache` decides: on its own it fails without a root lockfile
 
       - name: Set up Python
         if: env.SKIP != 'true' && steps.tc.outputs.mise != 'true' && steps.tc.outputs.python == 'true'
@@ -313,9 +314,10 @@ jobs:
 
       - name: Set up Node.js
         if: steps.tc.outputs.mise != 'true'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ${{ steps.tc.outputs.node-file }}
+          package-manager-cache: false   # on its own it caches npm from the root, where edge has no lockfile
 
       - name: Edge checks
         env:
