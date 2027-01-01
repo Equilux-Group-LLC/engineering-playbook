@@ -108,7 +108,7 @@ jobs:
         run: |
           [ "$PRESENT" = true ] || { echo "::error::The GitHub App's ID or private key is empty: add both as Actions secrets of this repository and pass them in the caller"; exit 1; }
 
-      # v3.4.0, the version the template's sync uses. Without owner or repositories it covers this repository only.
+      # Without owner or repositories it covers this repository only.
       - name: Make the App token
         id: app-token
         if: inputs.mode == 'merge' && steps.decide.outputs.decision == 'merge'
